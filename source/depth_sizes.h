@@ -1,0 +1,3 @@
+#define FRONT_BOTTOM_H 61
+#define FRONT_CITY_H 120
+#define FRONT_BEYOND_H 80

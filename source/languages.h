@@ -1,0 +1,2 @@
+#define LANG_COUNT 25
+static const char *const langCodes[]={"rus","eng","deu","fra","spa","ita","ptb","pol","ukr","tur","dut","fin","nor","epo","ind","srb","srp","gre","vie","tha","jpn","jpn2","kor","zhs","zht"},*const langNames[]={"Русский","English","Deutsch","Français","Español","Italiano","Português","Polski","Українська","Türkçe","Nederlands","Suomi","Norsk","Esperanto","Indonesia","Srpski","Српски","Ελληνικά","Vietnamese","Thai","Japanese","Japanese 2","Korean","Chinese (S)","Chinese (T)"};

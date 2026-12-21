@@ -1,0 +1,44 @@
+name: Bug report / Ошибка
+description: Report a problem with the builder or the game. Можно писать по-русски.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Please keep game files, saves, credentials and personal paths out of public reports.
+        Не прикладывайте файлы игры, сохранения, пароли и пути с личными данными.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen? / Где возникла проблема?
+      options:
+        - Windows builder / Сборщик
+        - Installation or launch / Установка или запуск
+        - Gameplay / Игра
+        - Interface or localization / Интерфейс или перевод
+        - Source build / Сборка из исходников
+        - Other / Другое
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and device / Версия и устройство
+      placeholder: "1.0.1, New 3DS XL or Windows 11 x64"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce / Как повторить
+      description: Include the character, seed and floor if relevant. По возможности укажите героя, код забега и этаж.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Expected and actual result / Ожидаемый и фактический результат
+      description: Include any error message with personal details removed. Приведите текст ошибки без личных данных.
+    validations:
+      required: true

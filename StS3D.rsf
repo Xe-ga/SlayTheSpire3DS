@@ -1,0 +1,26 @@
+BasicInfo:
+  Title: StS3D
+  CompanyCode: "00"
+  ProductCode: "CTR-P-SS3D"
+  ContentType: Application
+  Logo: Homebrew
+TitleInfo:
+  UniqueId: 0xF53D1
+  Category: Application
+Option:
+  UseOnSD: true
+  FreeProductCode: true
+  MediaFootPadding: false
+  EnableCompress: true
+  EnableCrypt: false
+  AllowUnalignedSection: true
+RomFs:
+  RootPath: romfs
+AccessControlInfo:
+  # History and saves live in sdmc:/3ds/StS3D-Polish0922.
+  FileSystemAccess:
+    - DirectSdmc
+SystemControlInfo:
+  SaveDataSize: 0KB
+  RemasterVersion: 1
+  StackSize: 0x80000

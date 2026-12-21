@@ -1,0 +1,30 @@
+name: Rights-holder request / Правообладателям
+description: Request a review, correction or removal of specific material.
+title: "[Rights] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Please use public links only. Do not upload contracts, IDs, private contact details or copies of the material.
+        **Обращение публичное.** Используйте открытые ссылки. Не публикуйте документы, личные контакты и копии спорного материала.
+  - type: input
+    id: work
+    attributes:
+      label: Work and rights holder / Произведение и правообладатель
+      description: A public name or reference link is sufficient. Достаточно публичного названия или ссылки.
+    validations:
+      required: true
+  - type: textarea
+    id: location
+    attributes:
+      label: Material to review / Материал для проверки
+      description: Link to a file, line, release or asset in this project. Укажите ссылку на файл, строку или релиз проекта.
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: Concern and requested action / Причина обращения и желаемое действие
+      description: Briefly explain what should be reviewed, corrected or removed. Уточните, что нужно проверить, исправить или удалить.
+    validations:
+      required: true
