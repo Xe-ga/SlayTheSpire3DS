@@ -1,4 +1,4 @@
-"""Produce the public, self-contained Windows front end from the prepared 1.0.2 code."""
+"""Produce the public, self-contained Windows front end from the prepared 1.0.3 code."""
 from prepare import ROOT,CODE,OUT,inputs,copy,os,sys,Path,struct,subprocess,zipfile
 sys.path.insert(0,str(ROOT))
 from runtime import build_runtime
@@ -29,7 +29,7 @@ def build():
 
 def compile_shell():
     csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    result='StS3D-Builder-1.0.2.exe'
+    result='StS3D-Builder-1.0.3.exe'
     subprocess.run([csc,'/nologo','/codepage:65001','/target:winexe','/platform:x64','/optimize+',
         '/r:System.IO.Compression.dll','/out:'+str(OUT/result),'/win32icon:'+str(OUT/'App.ico'),
         '/resource:'+str(OUT/'converter.zip')+',converter',str(ROOT/'Builder/Builder.cs')],check=True)

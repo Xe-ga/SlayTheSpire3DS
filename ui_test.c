@@ -58,6 +58,9 @@ static void screen(void){art(-2,0,0,0,0);}
 #ifdef CAMPAIGN_TEST
 #include "campaign27.inc"
 #else
+#ifdef GROUP_HIT_TEST
+#include "group_encounters.inc"
+#endif
 int test(void){
 #ifdef GROUP_HIT_TEST
     #include "group_hit_checks.inc"

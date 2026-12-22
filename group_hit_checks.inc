@@ -287,3 +287,79 @@
         }
     }
 }
+
+// Issue #5. Queue the three upgrades or wait between them. A17+ needs
+// four hits to land, so the same play must leave a stack of Flight.
+{
+    seenHints=ALL_HINTS;heldKeys=0;tempo=1;
+    for(int s=0;s<24;s++){
+        int hit=(s/2)%3,step=s&1?6:40;
+        bool split=s>=12&&s<18,high=s>=18,reverse=(s/6)&1;
+        run_new(&run);run.hints=0;run.act=2;run.floor=2;run.seed=5;run.normal[0]=4;
+        run.difficulty=high?17:0;
+        start_battle(ROOM_NORMAL);intro=0;
+        CHECK(bt.eN==3);
+        for(int j=0;j<3;j++){
+            CHECK(bt.e[j].kind==BYRD&&bt.e[j].wings==(high?4:3));
+            bt.e[j].f.hp=bt.e[j].f.maxhp=31;
+        }
+        bt.handN=5;bt.energy=4;
+        bt.hand[0]=UPGRADE+(reverse?C_CLOTHESLINE:C_THUNDER_CLAP);
+        bt.hand[1]=UPGRADE+(reverse?C_THUNDER_CLAP:C_CLOTHESLINE);
+        bt.hand[2]=UPGRADE+C_POMMEL_STRIKE;bt.hand[3]=bt.hand[4]=C_DEFEND;
+        bt.drawN=2;DRAW_OF(&bt)[0]=C_STRIKE;DRAW_OF(&bt)[1]=C_DEFEND;
+        sel=0;target=hit;bool landed=false;
+        for(int t=0;t<158;t++){
+            tick++;if(pulse)pulse--;if(impact)impact--;
+            unsigned k=0;
+            for(int j=0;j<3;j++)if(t==4+j*step||t==6+j*step){
+                target=split&&j==2?(hit+1)%3:hit;k=KEY_A;
+            }
+            battle_update(k,(touchPosition){0});
+            if(motion[hit].change)landed=true;
+            if(t%12&&!motion[hit].change)continue;
+            out=(Cmd*)0x200000;battle_draw_top();
+            int birds=0;
+            for(volatile Cmd *c=(Cmd*)0x200000;c<out;c++){
+                int id=c->id-10000;
+                for(int n=0;n<2;n++)for(int j=0;j<5;j++){
+                    const Motion *clip=&poses[n?BYRD_DOWN:BYRD][j];
+                    if(id>=clip->start&&id<clip->start+clip->n){birds++;break;}
+                }
+            }
+            CHECK(birds==3);
+            screen();battle_draw_bot();CHECK(out-(volatile Cmd*)0x200000<2048);
+        }
+        CHECK(bt.cardsThisTurn==3&&bt.energy==0&&bt.handN==4&&!intentN&&!cardReady);
+        CHECK(landed==(!split&&!high)&&!motion[hit].change);
+        CHECK(bt.e[hit].wings==(split||high?1:0));
+        CHECK(foe_bottom(hit)==(landed?187:187-BYRD_LIFT));
+        if(landed){
+            CHECK(bt.e[hit].move==3&&bt.e[hit].f.hp==(reverse?14:11));
+            FoePose old[MAX_ENEMIES]={0};int hp[MAX_ENEMIES+1]={0};
+            for(int i=0;i<3;i++)old[i]=foe_pose(i);
+            bt.e[hit].move=5;enemy_step(&bt,hit,0);observe_foes(old,3,hp);
+            CHECK(bt.e[hit].wings==3&&motion[hit].change&&foe_bottom(hit)==187-BYRD_LIFT);
+            while(motion[hit].change){
+                out=(Cmd*)0x200000;battle_draw_top();tick_foes();
+            }
+        }
+    }
+    for(int n=0;n<GROUP_COUNT;n++){
+        group_start(n);
+        CHECK(bt.eN>=2&&bt.eN<=MAX_ENEMIES);
+        if(n==GROUP_COUNT-2)CHECK(bt.eN==5);
+        if(n==GROUP_COUNT-1)CHECK(bt.e[0].alive&&bt.e[1].alive);
+        for(int t=0;t<68;t++){
+            tick++;if(pulse)pulse--;if(impact)impact--;
+            battle_update(t==1||t==3?KEY_A:0,(touchPosition){0});
+            if(t%6==0||t==3){
+                out=(Cmd*)0x200000;
+                battle_draw_top();screen();battle_draw_bot();
+                CHECK(out-(volatile Cmd*)0x200000<2048);
+            }
+        }
+        CHECK(bt.cardsThisTurn==1&&bt.handN==4&&!intentN&&!cardReady);
+        for(int i=0;i<bt.eN;i++)CHECK(!motion[i].change&&!motion[i].death);
+    }
+}

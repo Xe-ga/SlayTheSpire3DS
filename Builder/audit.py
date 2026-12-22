@@ -9,8 +9,8 @@ from artpack import textures
 def validate(cia,baseline=None):
     folder=ROOT/'HOME/Orbit'
     if baseline is None:
-        baseline=ROOT/'StS3D-1.0.2-HOME-Orbit.cia'
-        if not baseline.exists():baseline=ROOT/'StS3DS 1.0.2.cia'
+        baseline=ROOT/'StS3D-1.0.3-HOME-Orbit.cia'
+        if not baseline.exists():baseline=ROOT/'StS3DS 1.0.3.cia'
     known=content(baseline)
     image=content(cia)
     actual=check_exefs(image,folder)

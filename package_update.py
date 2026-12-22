@@ -12,7 +12,7 @@ import subprocess
 
 BASE = 0x000400000F53D100
 PATCH = 0x0004000E0F53D100
-VERSION = (1, 0, 2)
+VERSION = (1, 0, 3)
 VERSION_TEXT = '.'.join(map(str, VERSION))
 NAME = f'StS3D-{VERSION_TEXT}-Update.cia'
 
@@ -57,6 +57,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--makerom', default=shutil.which('makerom') or 'build/bootstrap/tools/makerom.exe')
     parser.add_argument('--verify', type=Path, help='check an existing update without rebuilding')
+    parser.add_argument('--output', type=Path, help='destination CIA path')
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError('Package checks require Python without -O')
@@ -84,8 +85,9 @@ def main():
                     '-major', str(VERSION[0]), '-minor', str(VERSION[1]), '-micro', str(VERSION[2])],
                    check=True)
     verify(tmp)
-    tmp.replace(NAME)
-    print(NAME)
+    dest = args.output or Path(NAME)
+    tmp.replace(dest)
+    print(dest)
 
 
 if __name__ == '__main__':

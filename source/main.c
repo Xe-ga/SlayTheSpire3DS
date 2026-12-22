@@ -1071,10 +1071,12 @@ static bool throne_room(void){return bt.eN>0&&bt.e[0].kind==COLLECTOR;}
 static int visual_slot(int i){return throne_room()?(i+bt.eN-1)%bt.eN:i;}
 static bool surrounded(void){return bt.eN==2&&bt.e[0].kind==SPIRE_SHIELD&&bt.e[1].kind==SPIRE_SPEAR;}
 // Keep combat and targeting indices stable when a dead summon is replaced.
+enum { BYRD_LIFT=22 };
 static int foe_bottom(int i){
     int k=bt.e[i].kind;
     // Offset the rear cultist in depth, keeping indices and targeting intact.
     if(awakened_room()&&i==0)return 172;
+    if(k==BYRD&&bt.e[i].wings)return 187-BYRD_LIFT;
     if(k==COLLECTOR)return 164;
     if(k==BRONZE_ORB)return i==1?126:145;
     if(k==DAGGER)return i<3?85:(i==3?173:184);
@@ -1859,6 +1861,9 @@ static void actor(int kind,float x,float y,int w,int h,int index){
     if(kind==BYRD&&!flying)kind=BYRD_DOWN;
     FoeMotion *m=index&&st==ST_BATTLE?motion+index-1:NULL;
     float opacity=1;
+    bool changingFlight=m&&m->change&&!m->death&&m->from.alive&&
+        ((kind==BYRD_DOWN&&m->from.kind==BYRD)||(kind==BYRD&&m->from.kind==BYRD_DOWN));
+    float shadowY=y+(kind==BYRD?BYRD_LIFT:0);
     bool curling=m&&m->change&&!m->death&&m->from.alive&&m->from.kind==kind&&
         (kind==GREEN_LOUSE||kind==1)&&m->from.key!=form_key(bt.e+index-1);
     if(m&&m->death){
@@ -1879,6 +1884,20 @@ static void actor(int kind,float x,float y,int w,int h,int index){
             paint(FX_glowSpark,x+w*(j*.155f-.4f),y-h*(.21f+.7f*a),4,9,0,0xffd795,.6f*sinf(a*3.14f));
         }
         if(kind==HEXA||kind==BRONZE_ORB){w=fmaxf(1,w*opacity);h=fmaxf(1,h*opacity);}
+    }else if(changingFlight){
+        // Both forms occupy one slot. Switch meshes at ground contact so
+        // a knockdown never submits two overlapping skeletons per bird.
+        float t=clamp(1-m->change/(float)duration(27),0,1);
+        float fall=flying?1-t:t;
+        float descent=clamp(fall/.62f,0,1);
+        if(fall<.62f?kind==BYRD_DOWN:kind==BYRD){
+            kind=m->from.kind;w=m->from.w;h=m->from.h;
+        }
+        flying=kind==BYRD;
+        if(flying)y=shadowY-BYRD_LIFT+(BYRD_LIFT+6)*descent*descent;
+        else y=shadowY-3*sinf((fall-.62f)*3.14159265f/.38f);
+        float fold=clamp(1-fabsf(fall-.62f)*4,0,1);
+        w=roundf(w*(1-.16f*fold));h=roundf(h*(1-.24f*fold));
     }else if(curling){
         // Curl Up can trigger on every louse at once. Fold a single grounded
         // mesh through the pose swap instead of drawing both forms per enemy.
@@ -1904,7 +1923,7 @@ static void actor(int kind,float x,float y,int w,int h,int index){
         w=ceilf(h*(kind==6?259.f/205.f:371.f/202.f));
         x-=h*(kind==6?.20f:.012f);
     }
-    if(index)foe_shadow(kind,index-1,x,y,w,h,opacity,flying);
+    if(index)foe_shadow(kind,index-1,x,kind==BYRD||kind==BYRD_DOWN?shadowY:y,w,h,opacity,flying);
     else{
         float footprint=w*(run.silent?.65f:.72f);
         float anchor=x+(run.silent?0:w*(st==ST_BATTLE&&surrounded()&&!bt.facing?-.22f:.22f));
@@ -1957,6 +1976,7 @@ static void actor(int kind,float x,float y,int w,int h,int index){
             if(since<23&&(row?row[1].n:extraTicks[kind-WALKER][1])){key=1;phase=since/23.f;}
             else if(since<16&&shake&&kind!=COLLECTOR)x+=(index?1:-1)*(int)(4*sinf(since*.24f)*expf(-since*.095f));
         }
+        if(changingFlight){key=0;phase=-1;}
         if(curling){
             key=m->change*2>duration(27)?m->from.key:form_key(bt.e+index-1);
             phase=-1;
@@ -2867,7 +2887,7 @@ int main(void) {
     if(resume&&!run.variant&&!run.unlocks[3])progress_snapshot(&run);
     st=ST_TITLE;
 #ifdef UPDATE_ONLY
-    const char *bootStatus=resume?"StS3D 1.0.2 update ready, run loaded":"StS3D 1.0.2 update ready, no run";
+    const char *bootStatus=resume?"StS3D 1.0.3 update ready, run loaded":"StS3D 1.0.3 update ready, no run";
     svcOutputDebugString(bootStatus,strlen(bootStatus));
 #endif
 #ifdef SCENE_CAPTURE

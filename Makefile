@@ -301,10 +301,10 @@ export APP_AUTHOR := Unofficial homebrew
 
 
 ifeq ($(RIG_LAB),1)
-export APP_TITLE := StS 3DS - 1.0.2
+export APP_TITLE := StS 3DS - 1.0.3
 export APP_DESCRIPTION := Standard profile
 ifeq ($(OPEN_TEST),1)
-export APP_TITLE := StS 3DS - Open Test 1.0.2
+export APP_TITLE := StS 3DS - Open Test 1.0.3
 export APP_DESCRIPTION := All content unlocked / Separate test profile
 endif
 endif

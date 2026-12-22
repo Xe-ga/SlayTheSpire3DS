@@ -611,9 +611,9 @@ static void title_draw(void){
     }
     else if(historyError)text(12,219,.46,WHITE,0,"Ошибка записи истории на SD");
 #ifdef OPEN_TEST
-    if(!overlay)text(272,219,.44,AMBER,0,"OPEN TEST   1.0.2");
+    if(!overlay)text(272,219,.44,AMBER,0,"OPEN TEST   1.0.3");
 #else
-    if(!overlay)text(300,219,.44,ICE,0,"3DS   1.0.2");
+    if(!overlay)text(300,219,.44,ICE,0,"3DS   1.0.3");
 #endif
     if(overlay==SEED_ENTRY&&customEditor){
         tooltip(20,92,360,65);center(200,111,19,AMBER,"Правила %d / %d       Код %08X",__builtin_popcountll(customRules),RULE_COUNT,seedValue);

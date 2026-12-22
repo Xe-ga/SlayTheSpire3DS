@@ -4,14 +4,14 @@
 
 An unofficial port by **PamfiT** for Old and New Nintendo 3DS and 2DS systems. Pick one of four characters, build a deck on the touch screen and watch the battle on the upper screen. The port supports stereoscopic 3D on compatible systems, Ascension up to level 20, Act IV, custom runs and offline daily challenges.
 
-## Get 1.0.2
+## Get 1.0.3
 
 | Your setup | Download |
 | --- | --- |
-| Already playing 1.0.1 | [Update CIA](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.2/StS3D-1.0.2-Update.cia) · 834 KiB |
-| First installation | [Windows x64 builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.2/StS3D-Builder-1.0.2.exe) |
+| Already playing 1.0.1 or 1.0.2 | [Update CIA](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.3/StS3D-1.0.3-Update.cia) · 835 KiB |
+| First installation | [Windows x64 builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.3/StS3D-Builder-1.0.3.exe) |
 
-**Updating from 1.0.1** — Close the game, back up `sdmc:/3ds/StS3D-Polish0922/` and copy the update CIA to the SD card. In **FBI → SD** choose the file and select **Install CIA**. Keep the base game installed. Open the same HOME Menu icon and check for **1.0.2** in the main menu. No PC rebuild is required.
+**Updating from 1.0.1 or 1.0.2** — Close the game, back up `sdmc:/3ds/StS3D-Polish0922/` and copy the update CIA to the SD card. In **FBI → SD** choose the file and select **Install CIA**. Keep the base game installed. Open the same HOME Menu icon and check for **1.0.3** in the main menu. No PC rebuild is required.
 
 **First installation** — Use the builder alone. The generated game already includes this update.
 
@@ -20,15 +20,15 @@ The builder converts your own [Steam installation of Slay the Spire](https://sto
 ## What you need
 
 - A Windows x64 PC with .NET Framework 4.8 and about 3 GB free for temporary files and output.
-- The standard Windows Steam version of the first Slay the Spire, including its bundled Java runtime. Version 1.0.2 checks both files against the supported build.
+- The standard Windows Steam version of the first Slay the Spire, including its bundled Java runtime. Version 1.0.3 checks both files against the supported build.
 - A 3DS or 2DS with custom firmware, an SD card and the FBI title installer.
 
 ## Build and install
 
-1. Download **StS3D-Builder-1.0.2.exe** from [Releases](https://github.com/Xe-ga/SlayTheSpire3DS/releases/latest). The source archives are for developers.
+1. Download **StS3D-Builder-1.0.3.exe** from [Releases](https://github.com/Xe-ga/SlayTheSpire3DS/releases/latest). The source archives are for developers.
 2. Launch the builder. If detection fails, open **Steam → Library → Slay the Spire → Manage → Browse local files**. Drag the game folder or `desktop-1.0.jar` into the window.
 3. Choose an output folder outside the Steam installation and click **Build CIA**. Leave the window open until verification finishes. Our test took about 14 minutes.
-4. Click **Show in folder**. By default, the builder saves `StS3D-1.0.2.cia` to the desktop. If that name exists, the builder adds a number.
+4. Click **Show in folder**. By default, the builder saves `StS3D-1.0.3.cia` to the desktop. If that name exists, the builder adds a number.
 5. Copy the CIA to your SD card. On your console, open **FBI → SD**, select the file and choose **Install CIA**. Launch the game from the HOME Menu.
 
 Keep your generated CIA and game files private. Only the builder is needed to make another copy from your own installation.

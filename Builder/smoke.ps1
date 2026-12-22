@@ -2,7 +2,7 @@
 # They never launch Java or modify a Steam folder.
 $ErrorActionPreference='Stop'
 $base=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$exe=Join-Path $base 'StS3D-Builder-1.0.2.exe'
+$exe=Join-Path $base 'StS3D-Builder-1.0.3.exe'
 $assembly=[Reflection.Assembly]::LoadFrom($exe)
 $flags=[Reflection.BindingFlags]'NonPublic, Static'
 $steam=$assembly.GetType('StS3D.Steam')

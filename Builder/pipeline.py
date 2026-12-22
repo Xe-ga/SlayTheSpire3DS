@@ -95,14 +95,14 @@ def package():
     dest=Path('build/result.cia')
     subprocess.run([TOOLS/'makerom.exe','-f','cia','-target','t','-o',dest,
         '-elf','port.elf','-icon',home/'Spire.smdh','-banner',home/'Spire.bnr','-rsf','StS3D.rsf',
-        '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','2'],check=True)
+        '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','3'],check=True)
     status(98,'check')
     data=dest.read_bytes()
     h,_,_,a,b,c,_,n=struct.unpack_from('<IHHIIIIQ',data)
     off=sum((v+63)&~63 for v in (h,a,b,c))
-    assert struct.unpack_from('>H',data,off-((c+63)&~63)+0x1dc)[0]==1026
+    assert struct.unpack_from('>H',data,off-((c+63)&~63)+0x1dc)[0]==1027
     rom=data[off:off+n]
-    assert struct.unpack_from('<H',rom,0x20e)[0]==2
+    assert struct.unpack_from('<H',rom,0x20e)[0]==3
     assert rom[0x100:0x104]==b'NCCH' and len(rom)==n
     assert int.from_bytes(rom[0x118:0x120],'little')==0x000400000F53D100
     check_launch(rom,check_exefs(rom,home))
