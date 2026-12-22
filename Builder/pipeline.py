@@ -6,11 +6,15 @@ BASE=Path(__file__).resolve().parent
 sys.path.insert(0,str(BASE))
 os.chdir(BASE)
 TOOLS=Path(os.environ['STS3D_TOOLS'])
-os.environ['PATH']=str(TOOLS)+os.pathsep+os.environ['SystemRoot']+r'\System32'
+if os.name=='nt':
+    os.environ['PATH']=str(TOOLS)+os.pathsep+os.environ['SystemRoot']+r'\System32'
 os.environ['OPENBLAS_NUM_THREADS']='1'
 os.environ['OMP_NUM_THREADS']='1'
 for k in ('JAVA_TOOL_OPTIONS','_JAVA_OPTIONS','JDK_JAVA_OPTIONS','CLASSPATH'):
     os.environ.pop(k,None)
+
+def tool(name):
+    return TOOLS/(name+'.exe' if os.name=='nt' else name)
 
 def status(p,key):
     print('@%d|%s'%(p,key),flush=True)
@@ -56,7 +60,7 @@ def banner():
     subprocess.run(['ffmpeg','-v','error','-y','-i','pipe:0','-t','2.90','-af',
         'afade=t=in:st=0:d=0.006,afade=t=out:st=2.21:d=0.68,volume=2dB',
         '-ar','44100','-ac','2','-c:a','pcm_s16le',out/'Spire.wav'],input=sound,check=True)
-    subprocess.run([TOOLS/'bannertool.exe','makebanner','-ci',out/'Spire.cgfx','-a',out/'Spire.wav','-o',out/'Spire.bnr'],check=True)
+    subprocess.run([tool('bannertool'),'makebanner','-ci',out/'Spire.cgfx','-a',out/'Spire.wav','-o',out/'Spire.bnr'],check=True)
     from HOME.verify import check_resources
     check_resources(out,require_alignment=True)
 
@@ -93,7 +97,7 @@ def package():
     from HOME.verify import check_launch,check_exefs
     home=Path('HOME/Orbit')
     dest=Path('build/result.cia')
-    subprocess.run([TOOLS/'makerom.exe','-f','cia','-target','t','-o',dest,
+    subprocess.run([tool('makerom'),'-f','cia','-target','t','-o',dest,
         '-elf','port.elf','-icon',home/'Spire.smdh','-banner',home/'Spire.bnr','-rsf','StS3D.rsf',
         '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','3'],check=True)
     status(98,'check')
