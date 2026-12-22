@@ -1,15 +1,20 @@
 import argparse
 import hashlib
 import io
-import shutil
-import subprocess
-import zipfile
+import itertools
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+BUILDER = "StS3D-Builder-1.0.3.exe"
+BUILDER_HASH = "f1c5c2c913e1294956853532ff82f2ddf042477b018d46745db7dad186b26acc"
+PYTHON = [sys.executable, "-I", "-X", "utf8", "-B", "-u"]
 JAR = "desktop-1.0.jar"
 JAR_HASH = "cfad868ac8d65a88e71a0bf096fb09f78811e553effe0787c5309a655e081673"
 JAVA_HASH = "412975d7813ac511b2f31465c68a87a40ffb759225128fd1179aef819c98bf8a"
@@ -55,11 +60,6 @@ def verify_game(game):
     if not os.access(java, os.X_OK):
         raise ValueError("Bundled Java is not executable.")
     return java
-
-
-BUILDER = "StS3D-Builder-1.0.3.exe"
-BUILDER_HASH = "f1c5c2c913e1294956853532ff82f2ddf042477b018d46745db7dad186b26acc"
-PYTHON = [sys.executable, "-I", "-X", "utf8", "-B", "-u"]
 
 
 def unpack(builder, stage):
@@ -109,18 +109,89 @@ def convert(stage, game, java, builder, makerom):
     return app / "build/result.cia"
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Build a private 3DS package from a local Linux Steam installation.")
-    parser.add_argument("--game", type=Path, help="Steam game folder or desktop-1.0.jar")
-    parser.add_argument("--check-game", action="store_true", help="only verify the Linux Steam files")
-    args = parser.parse_args()
+def publish(result, output):
+    expected = result.with_suffix(".sha256").read_text(encoding="ascii").strip()
+    if digest(result) != expected:
+        raise ValueError("CIA verification failed")
+    with tempfile.NamedTemporaryFile(dir=output, prefix=".sts3d-") as temp:
+        with result.open("rb") as source:
+            shutil.copyfileobj(source, temp)
+        temp.flush()
+        os.fsync(temp.fileno())
+        if digest(Path(temp.name)) != expected:
+            raise ValueError("CIA copy verification failed")
+        for number in itertools.count():
+            suffix = f" ({number})" if number else ""
+            target = output / f"StS3D-1.0.3{suffix}.cia"
+            try:
+                os.link(temp.name, target)
+            except FileExistsError:
+                continue
+            return target
+
+
+def destination(output, game):
+    output = output.expanduser().resolve()
+    if output.is_relative_to(game):
+        raise ValueError("Choose an output directory outside the game folder")
+    output.mkdir(parents=True, exist_ok=True)
+    return output
+
+
+def build(args):
     game = find_game(args.game)
     java = verify_game(game)
     print("Verified Linux Steam JAR and Java.", flush=True)
+    if args.check_game:
+        return
+    builder = args.builder or ROOT / BUILDER
+    if not args.builder and not builder.exists():
+        builder = Path.home() / "Downloads" / BUILDER
+    output = destination(args.output, game)
+    if Path(tempfile.gettempdir()).resolve().is_relative_to(game):
+        raise ValueError("Choose a TMPDIR outside the game folder")
+    with tempfile.TemporaryDirectory(prefix="sts3d-") as directory:
+        stage = Path(directory).resolve()
+        if shutil.disk_usage(stage).free < 2200 * 1024**2 or shutil.disk_usage(output).free < 110 * 1024**2:
+            raise ValueError("Need 2200 MiB temporary space and 110 MiB for output")
+        check = subprocess.run([*PYTHON, "-c", "import numpy; from PIL.Image import Resampling, Transpose"],
+                               stderr=subprocess.DEVNULL)
+        if check.returncode:
+            raise ValueError("Install NumPy and Pillow >= 9.1 in a Python virtual environment")
+        result = convert(stage, game, java, builder, args.makerom)
+        return publish(result, output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build a private 3DS package from a local Linux Steam installation.")
+    parser.add_argument("--game", type=Path, help="Steam game folder or desktop-1.0.jar")
+    parser.add_argument("--check-game", action="store_true", help="verify the Steam files and exit")
+    parser.add_argument("--builder", type=Path, help="path to StS3D-Builder-1.0.3.exe")
+    parser.add_argument("--makerom", default="makerom", help="native makerom executable")
+    parser.add_argument("--output", type=Path, default=Path.cwd(), help="directory for the CIA (default: current directory)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--no-serve", action="store_true", help="save without starting Remote Install")
+    mode.add_argument("--serve-only", type=Path, help="serve an existing CIA without rebuilding")
+    parser.add_argument("--bind", help="PC address on the same LAN as the 3DS (IPv4)")
+    parser.add_argument("--port", type=int, default=0, help="HTTP port (default: automatic)")
+    args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("Port must be between 0 and 65535")
+    if args.serve_only and args.check_game:
+        parser.error("--serve-only cannot be used with --check-game")
+    result = args.serve_only or build(args)
+    if result and not args.serve_only:
+        print(f"Verified and saved {result}", flush=True)
+    if result and not args.no_serve:
+        sys.path.insert(0, str(ROOT / "Builder"))
+        from serve_cia import serve
+        serve(result, args.bind, args.port)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit(130)
