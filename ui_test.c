@@ -2,6 +2,8 @@
 typedef unsigned u32;
 typedef struct {unsigned short px,py;} touchPosition;
 enum {KEY_TOUCH=1,KEY_DLEFT=2,KEY_DRIGHT=4,KEY_DUP=8,KEY_DDOWN=16,KEY_A=32,KEY_B=64,KEY_Y=128,KEY_X=256,KEY_L=512,KEY_R=1024,KEY_SELECT=2048,KEY_START=4096};
+enum {KEY_CPAD_LEFT=1u<<29,KEY_CPAD_RIGHT=1u<<28,KEY_CPAD_UP=1u<<30,KEY_CPAD_DOWN=1u<<31,
+      KEY_CSTICK_LEFT=1u<<25,KEY_CSTICK_RIGHT=1u<<24,KEY_CSTICK_UP=1u<<26,KEY_CSTICK_DOWN=1u<<27};
 static unsigned heldKeys;
 #define hidKeysHeld() heldKeys
 #define C2D_Color32(r,g,b,a) 0
@@ -44,7 +46,11 @@ void paint(int id,float x,float y,float w,float h,float a,unsigned c,float alpha
 }
 void art(int id,float x,float y,float w,float h){paint(id,x,y,w,h,0,0xffffff,1);}
 void glyph_rot(int i,float x,float y,float k,unsigned c,float a,float alpha){paint(-10-i,x,y,32*k,36*k,a,c,alpha);}
-void glyph(int i,float x,float y,float k,unsigned c){paint(-10-i,x,y,32*k,36*k,0,c,1);}
+void glyph(int i,float x,float y,float k,unsigned c){
+#ifdef GROUP_HIT_TEST
+    x+=testEye*testDepth;
+#endif
+    paint(-10-i,x,y,32*k,36*k,0,c,1);}
 void box(float x,float y,float w,float h,unsigned c,float alpha){paint(-1,x,y,w,h,0,c,alpha);}
 void sprite(int id,float x,float y,float w,float h){if(id>=ELIXIR0&&id<=ELIXIR38){art(id,x-w/2,y-h,w,h);return;}paint(10000+id,x,y,w,h,0,0xffffff,1);}
 #define CHECK(v) if(!(v))return __LINE__
@@ -53,6 +59,10 @@ static void screen(void){art(-2,0,0,0,0);}
 #include "campaign27.inc"
 #else
 int test(void){
+#ifdef GROUP_HIT_TEST
+    #include "group_hit_checks.inc"
+    return 0;
+#endif
 #ifdef DIM_SCENES
     run_new(&run);run.seed=17;run.floor=4;tick=109;
     for(int i=I_DimensionalCoin;i<I_END;i++){take_relic(&run,i);discover(journal.seenRelics,i);}
@@ -346,7 +356,7 @@ int test(void){
     reward_update(KEY_B,p);CHECK(st==ST_MERCHANT);
     int oldgold=run.gold;
     merchant_update(KEY_A,p);CHECK(st==ST_REWARD&&merchant.stock[9].sold&&run.gold==oldgold);
-    reward_update(KEY_B,p);merchant_update(KEY_B,p);CHECK(st==ST_MAP);
+    reward_update(KEY_B,p);merchant_update(KEY_B,p);merchant_update(KEY_A,p);CHECK(st==ST_MAP);
     run.potions[0]=P_FruitJuice;map_update(KEY_X,p);CHECK(mode==2);
     map_update(KEY_A,p);CHECK(!run.potions[0]&&run.maxhp==85);map_update(KEY_B,p);
     run_new(&run);run.floor=16;begin_loot(ROOM_BOSS);reward_update(KEY_B,p);

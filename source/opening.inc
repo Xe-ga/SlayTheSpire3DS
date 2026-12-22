@@ -97,7 +97,7 @@ static void credits_begin(void){
     roll.end=roll.offset[roll.count-1]-130;
 }
 static void credits_move(u32 k,touchPosition p){
-    u32 held=hidKeysHeld()|k;
+    u32 held=held_directions()|k;
     if(k&KEY_TOUCH)roll.seeking=in(p,24,144,272,48);
     if(!(held&KEY_TOUCH))roll.seeking=false;
     if(roll.seeking){

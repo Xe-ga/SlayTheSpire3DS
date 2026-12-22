@@ -80,14 +80,9 @@ static void archive_draw(bool top){
             center(238,126,14,ICE,archive_state(id)<0?"Заблокировано":"Ещё не получено");
             center(70,171,13,ICE,"%d / %d",i+1,n);return;
         }
-        fit_text(archivePotions?POTIONS[id].name:RELICS[id].name,NULL,0,125,54,(tl_box){240,44,12,20,2,2,TL_LEFT},AMBER,true);
-        if(archiveGroup==7){
-            static const char *story[]={"В другом мире богатство измеряется пройденным путём.",
-                "Стоило взглянуть на мир иначе, как он обрёл новую глубину.",
-                "Пока один мир спит, другой набирается сил."};
-            fit_text(relic_desc(id),NULL,0,125,98,(tl_box){241,63,10,14,1,5,TL_LEFT},WHITE,true);
-            fit_text(story[id-I_DimensionalCoin],NULL,0,125,166,(tl_box){241,43,10,13,1,4,TL_LEFT},ICE,true);
-        }else fit_text(archivePotions?POTIONS[id].desc:relic_desc(id),NULL,0,125,104,(tl_box){241,98,11,15,2,7,TL_LEFT},WHITE,true);
+        fit_text(archivePotions?POTIONS[id].name:relic_name(id),NULL,0,125,54,(tl_box){240,44,12,20,2,2,TL_LEFT},AMBER,true);
+        if(archivePotions)fit_text(POTIONS[id].desc,NULL,0,125,104,(tl_box){241,98,11,15,2,7,TL_LEFT},WHITE,true);
+        else relic_info(id,125,98,(tl_box){241,111,10,15,1,7,TL_LEFT});
         center(70,171,13,ICE,"%d / %d",i+1,n);
         return;
     }

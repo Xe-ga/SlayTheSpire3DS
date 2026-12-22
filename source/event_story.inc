@@ -67,8 +67,8 @@ static void event_report(void){
     if(run.hp!=beforeEvent.hp)REPORT("ОЗ %+d    ",run.hp-beforeEvent.hp);
     if(run.maxhp!=beforeEvent.maxhp)REPORT("Макс. ОЗ %+d    ",run.maxhp-beforeEvent.maxhp);
     if(run.gold!=beforeEvent.gold)REPORT("Золото %+d    ",run.gold-beforeEvent.gold);
-    for(int j=0;j<run.relicN;j++)if(!has_relic(&beforeEvent,run.relics[j]))REPORT("+ %s    ",RELICS[run.relics[j]].name);
-    for(int j=0;j<beforeEvent.relicN;j++)if(!has_relic(&run,beforeEvent.relics[j]))REPORT("- %s    ",RELICS[beforeEvent.relics[j]].name);
+    for(int j=0;j<run.relicN;j++)if(!has_relic(&beforeEvent,run.relics[j]))REPORT("+ %s    ",relic_name(run.relics[j]));
+    for(int j=0;j<beforeEvent.relicN;j++)if(!has_relic(&run,beforeEvent.relics[j]))REPORT("- %s    ",relic_name(beforeEvent.relics[j]));
     // Compare multisets, not array positions. Removing a card shifts everything
     // that follows it, and an exchange can leave the total deck size unchanged.
     char title[96];
@@ -150,21 +150,34 @@ static void draw_story(const char *s,int left,int top){
     }
     storyPages=count?(count+7)/8:1;
     if(storyPage>=storyPages)storyPage=storyPages-1;
-    for(int i=0;i<8;i++){
-        int j=8*storyPage+i;if(j>=count)break;
-        const char *p=starts[j],*end=j+1<count?starts[j+1]:s;
-        float x=left,k=size/25;
-        while(p<end){
-            int offset=p-plain,mask=styleAt[offset],g=letter(&p);
-            float dx=0,dy=0;
-            if(!softFx&&(mask&16))dy=1.55f*sinf((tick%360)*.10472f-x*.083f);
-            if(!softFx&&shake&&(mask&32)){
-                unsigned v=(tick/4+offset*43u)*2654435761u;
-                dx=(int)((v>>15)%3)-1;dy=(int)((v>>21)%3)-1;
+    // Batch emphasized words on a single nearer plane. Keep the base text,
+    // pagination and lower-screen room dialogs at screen depth.
+    bool stereo=left==156&&stereo_strength()>0&&count>0;
+    if(stereo){
+        int row=storyPage*8;
+        const char *end=row+8<count?starts[row+8]:s;
+        stereo=false;
+        for(const char *p=starts[row];p<end;p++)if(styleAt[p-plain]){stereo=true;break;}
+    }
+    for(int layer=0;layer<=(int)stereo;layer++){
+        if(layer)scene_depth(-.85f);
+        for(int i=0;i<8;i++){
+            int j=8*storyPage+i;if(j>=count)break;
+            const char *p=starts[j],*end=j+1<count?starts[j+1]:s;
+            float x=left,k=size/25;
+            while(p<end){
+                int offset=p-plain,mask=styleAt[offset],g=letter(&p);
+                float dx=0,dy=0;
+                if(!softFx&&(mask&16))dy=1.55f*sinf((tick%360)*.10472f-x*.083f);
+                if(!softFx&&shake&&(mask&32)){
+                    unsigned v=(tick/4+offset*43u)*2654435761u;
+                    dx=(int)((v>>15)%3)-1;dy=(int)((v>>21)%3)-1;
+                }
+                if(g&&(!stereo||(mask!=0)==layer))glyph(g,roundf(x-3*k+dx),roundf(top+i*16-4*k+dy),k,palette[mask&15]);
+                x+=advances[g]*k;
             }
-            if(g)glyph(g,roundf(x-3*k+dx),roundf(top+i*16-4*k+dy),k,palette[mask&15]);
-            x+=advances[g]*k;
         }
     }
+    if(stereo)scene_depth(0);
     if(left==156&&storyPages>1){page_keys(270,213,47);center(270,214,12,ICE,"%d / %d",storyPage+1,storyPages);}
 }

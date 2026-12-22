@@ -14,7 +14,40 @@
 #include "glyphs.h"
 #include "sound.h"
 #include <math.h>
-static bool resume, saved, shop;
+// Use one raw Circle Pad sample for both edges and holds. The digital
+// diagonal bits can arrive on different frames during a single tilt.
+static u32 circleHeld,verticalCandidate;
+static u32 circle_press(int x,int y){
+    u32 old=circleHeld,next=0;
+    int ax=abs(x),ay=abs(y),threshold=old?30:44;
+    if(ax*ax+ay*ay>=threshold*threshold){
+        bool horizontal=old&(KEY_DLEFT|KEY_DRIGHT);
+        bool vertical=old&(KEY_DUP|KEY_DDOWN);
+        // +/-18 degrees from vertical to enter, +/-24 degrees to stay.
+        // Require a more deliberate turn when already moving horizontally.
+        if(horizontal?ay>=5*ax:vertical?ay*4>=9*ax:ay>=3*ax)
+            next=y>0?KEY_DUP:KEY_DDOWN;
+        else next=x>0?KEY_DRIGHT:KEY_DLEFT;
+    }
+    // Ignore a single stray vertical sample as the thumb starts or releases.
+    if((next&(KEY_DUP|KEY_DDOWN))&&next!=old&&next!=verticalCandidate){
+        verticalCandidate=next;
+        return 0;
+    }
+    verticalCandidate=0;
+    circleHeld=next;
+    return next&~old;
+}
+static u32 directions(u32 keys){
+    keys&=~(KEY_CPAD_LEFT|KEY_CPAD_RIGHT|KEY_CPAD_UP|KEY_CPAD_DOWN);
+    if(keys&KEY_CSTICK_LEFT)keys|=KEY_DLEFT;
+    else if(keys&KEY_CSTICK_RIGHT)keys|=KEY_DRIGHT;
+    else if(keys&KEY_CSTICK_UP)keys|=KEY_DUP;
+    else if(keys&KEY_CSTICK_DOWN)keys|=KEY_DDOWN;
+    return keys;
+}
+static u32 held_directions(void){return directions(hidKeysHeld())|circleHeld;}
+static bool resume, saved, shop, previewMap, pauseMap;
 static unsigned tick,startupMs;
 static int tempo=1,volume=4,musicVolume=3;
 #include "languages.h"
@@ -52,7 +85,24 @@ static RoomType room;
 #include "dimension.h"
 static bool dim2DS;
 static int dimPulse,dimPulseId;
+// Keep the base game's translation keys for existing non-Russian language packs.
+#if defined(UPDATE_ONLY) || __has_include("../build/relic_lore.h")
+#include "../build/relic_lore.h"
+#define HAVE_RELIC_LORE 1
+_Static_assert(sizeof ruRelicNames/sizeof *ruRelicNames==I_DimensionalCoin,"relic names");
+_Static_assert(sizeof ruRelicEffects/sizeof *ruRelicEffects==I_DimensionalCoin,"relic descriptions");
+_Static_assert(sizeof relicStories/sizeof *relicStories==LANG_COUNT*I_DimensionalCoin,"relic stories");
+#endif
+static const char *relic_name(int id){
+#ifdef HAVE_RELIC_LORE
+    if(!uiLang&&(unsigned)id<I_DimensionalCoin)return ruRelicNames[id];
+#endif
+    return RELICS[id].name;
+}
 static const char *relic_desc(int id){
+#ifdef HAVE_RELIC_LORE
+    if(!uiLang&&(unsigned)id<I_DimensionalCoin)return ruRelicEffects[id];
+#endif
     if(id==I_DimensionalDevice&&dim2DS)
         return "Раз за бой в свой ход наклоните консоль вбок на 45 градусов на полсекунды, чтобы получить 5 Защиты.";
     return RELICS[id].desc;
@@ -237,6 +287,12 @@ static void button(float x,float y,float w,float h,const char *s,bool hl){
     if(key>=0)art(key,roundf(cx-(measure(s,size,false)+pad)/2),by+roundf((bh-16)/2),16,16);
     center(cx+pad/2,by+roundf((bh-size)/2)-1,size,hl?WHITE:0xe8edf1,"%s",s);
 }
+// Compose a button from the existing translated label, even on 1.0.1 RomFS.
+static void keyed_button(int x,int y,int w,int h,char key,const char *label,bool hl){
+    char caption[176];
+    snprintf(caption,sizeof caption,"%c  %s",key,tr(label));
+    button(x,y,w,h,caption,hl);
+}
 static int campSel,campAction;
 static bool campSpent,campReward;
 static unsigned campEnd;
@@ -351,6 +407,15 @@ static int intentN;
 static int queued_at(int slot){
     for(int j=0;j<intentN;j++)if(intents[j].slot==slot)return j+1;
     return 0;
+}
+// Manual navigation wraps. Automatic focus stays near the played card,
+// preferring the next card to the right only when both are equally close.
+static void focus_free_card(void){
+    if(!queued_at(sel))return;
+    for(int d=1;d<bt.handN;d++){
+        if(sel+d<bt.handN&&!queued_at(sel+d)){sel+=d;return;}
+        if(sel>=d&&!queued_at(sel-d)){sel-=d;return;}
+    }
 }
 static int observedStance,observedMantra,stanceAt;
 static int waveTimer,waveAge,orbWait,flaskSpan,splashTime,splashTarget;
@@ -566,6 +631,11 @@ static int node_y(int f,int i){
     if(f==last_floor()||run.act==4)return ny(f);
     return ny(f)+(int)(roll_at(f,155+run.act*17+i)%17)-8;
 }
+// Permit the first row to reach the top of the touch area and the boss
+// to reach the stylus too. Keep the original overview for the act intro.
+static int map_bottom(void){return -run.floor*STEP_Y-68;}
+static int map_top(void){return (last_floor()-1-run.floor)*STEP_Y+BOSS_GAP-24;}
+static float map_limit(float y){return clamp(y,map_bottom(),fmaxf(0,map_top()));}
 #include "ink.inc"
 static void act_begin(void){
     ink_reset();
@@ -614,10 +684,9 @@ static bool dim_checkpoint(void){
     return match;
 #endif
 }
-static void enter_map(void){
-    if(!run.resumeLane)dim_clear_room(&run);
-    campSpent=campReward=false;st=ST_MAP;mode=0;shop=false;dragging=false;speed=goalY=0;
-    scrollY=run.floor?-STEP_Y:0;notice=msg[0]?170:0;
+static void map_view_init(void){
+    dragging=false;speed=goalY=stamp=0;pressNode=-1;
+    scrollY=run.floor?-STEP_Y:0;
     if(run.route&0x80000000u)generate_rooms();
     choiceN=count_at(run.floor+1);
     for(int i=0;i<choiceN;i++)choice[i]=node(run.floor+1,i);
@@ -626,6 +695,11 @@ static void enter_map(void){
         mapSel=0;
         while(mapSel<choiceN-1&&!available(mapSel))mapSel++;
     }
+}
+static void enter_map(void){
+    if(!run.resumeLane)dim_clear_room(&run);
+    campSpent=campReward=false;st=ST_MAP;mode=0;shop=false;previewMap=false;
+    map_view_init();notice=msg[0]?170:0;
     // A pre-entry checkpoint stays on disk until the next safe boundary.
     if(!run.resumeLane)saved=save_run(&run);
 }
@@ -726,7 +800,7 @@ static void map_update(u32 k,touchPosition tp){
     if(!stamp&&!dragging&&((k&KEY_X)||((k&KEY_TOUCH)&&in(tp,232,205,88,35)))){
         open_items();return;
     }
-    u32 held=hidKeysHeld();
+    u32 held=held_directions();
     if(stamp){
         if(!--stamp){
             // Persist only the map snapshot, never partially resolved room actions.
@@ -767,13 +841,34 @@ static void map_update(u32 k,touchPosition tp){
         dragging=false;
         if(!moved&&pressNode>=0){mapSel=pressNode;stamp=9;sound(S_MAP_SELECT);return;}
     }else{
-        if(held&KEY_DUP)goalY+=4;
-        if(held&KEY_DDOWN)goalY-=4;
+        if(held&(KEY_DUP|KEY_DDOWN)){
+            speed=0;
+            goalY+=held&KEY_DUP?4:-4;
+        }
         goalY+=speed;speed*=.84f;
     }
     if(k&KEY_B)goalY=speed=0;
-    goalY=clamp(goalY,-run.floor*STEP_Y,crest_scroll());
+    goalY=map_limit(goalY);
+    if(goalY==map_bottom()||goalY==map_top())speed=0;
     scrollY=dragging?goalY:ease(scrollY,goalY);
+}
+// Read-only views never enter a room, consume a map choice or save a run.
+static bool close_map_view(u32 k,touchPosition p){
+    if((k&(KEY_B|KEY_Y|KEY_SELECT|KEY_START))||((k&KEY_TOUCH)&&p.py>=205&&p.px<105)){
+        dragging=false;speed=goalY=scrollY=0;return true;
+    }
+    u32 held=held_directions()|k;
+    if((k&KEY_TOUCH)&&p.py<205){dragging=true;dragLast=p.py;goalY=scrollY;}
+    if(dragging&&(held&KEY_TOUCH)){
+        goalY+=(int)p.py-dragLast;dragLast=p.py;
+    }else{
+        dragging=false;
+        if(held&KEY_DUP)goalY+=5;
+        if(held&KEY_DDOWN)goalY-=5;
+    }
+    goalY=map_limit(goalY);
+    scrollY=dragging?goalY:ease(scrollY,goalY);
+    return false;
 }
 static int map_boss_art(void){
     if(run.act==4)return MAP_heart;
@@ -824,7 +919,7 @@ static void map_layer(bool top){
         for(int i=0;i<count_at(f);i++){
             int y=node_y(f,i)-dy;if(y<-64||y>304)continue;
             int x=nx(f,i)+dx;
-            bool active=f==run.floor+1&&available(i),focus=active&&i==mapSel;
+            bool active=f==run.floor+1&&available(i),focus=active&&!pauseMap&&i==mapSel;
             bool past=f<=run.floor&&i==visited(f);
             float size=f==last_floor()?BOSS_SIZE:focus?25+1.3f*sinf(tick*.065f):active?21:15;
             if(active){
@@ -864,15 +959,21 @@ static void map_layer(bool top){
             const char *label=i==N_TREASURE?(uiLang?NODE_NAME[N_TREASURE]:"Сундук"):i==N_SHOP?"Лавка":i==N_EVENT?"Тайна":NODE_NAME[i];
             fit_text(label,NULL,0,330,y+2,(tl_box){54,17,8,14,1,1,TL_LEFT},0x263744,true);
         }
-        if(notice||!saved){
+        if(!pauseMap&&!previewMap&&(notice||!saved)){
             panel(10,53,293,47);
             text(20,60,.45,AMBER,271,"%s",saved?msg:"Ошибка сохранения на SD");
         }
     }else if(!actTime){
         box(0,205,320,35,0x111f2b,.96);
+        if(previewMap||pauseMap){
+            button(1,206,102,33,"B  Назад",false);
+            art(PAD_UP,139,214,16,16);art(PAD_DOWN,165,214,16,16);
+            return;
+        }
+        ink_toolbar();
         if(drawing){
             button(0,206,106,33,"L Отмена",false);button(106,206,106,33,"R Очистить",false);button(212,206,108,33,"B Готово",true);
-            center(160,4,12,inkN==INK_CAP?0xff4433:WHITE,"%d / %d",inkN,INK_CAP);return;
+            return;
         }
         button(1,206,83,33,"Y  Колода",false);
         char place[112];ui_print(place,sizeof place,"%d   /   %s",floor_number(&run)+1,
@@ -1032,8 +1133,17 @@ static void draw_face(int id,int price,float x,float y,float w,float h,float ang
     // The packed faces are 96 x 128. Centre the same aspect ratio in
     // every layout, including floating cards, shops and deck thumbnails.
     float ratio=fminf(w/96.f,h/128.f);
-    x+=(w-96*ratio)*.5f;y+=(h-128*ratio)*.5f;
-    w=96*ratio;h=128*ratio;
+    // Static cards snap to the pixel grid. Prefer 1:1 texels in the
+    // detail panel; keep fractional motion for the rotating hand.
+    if(!angle&&alpha==1&&(st!=ST_BATTLE||deckOpen||mode==3)){
+        float width=roundf(96*ratio),height=roundf(128*ratio);
+        if(ratio>=1&&ratio<1.1f){width=96;height=128;}
+        x=roundf(x+(w-width)*.5f);y=roundf(y+(h-height)*.5f);
+        w=width;h=height;
+    }else{
+        x+=(w-96*ratio)*.5f;y+=(h-128*ratio)*.5f;
+        w=96*ratio;h=128*ratio;
+    }
     int index=BASE(id);
     bool special=(index>=S_BITE&&index<=S_JAX)||index==K_NECRONOMICURSE;
     int img=index>=K_CURSE_OF_THE_BELL?CURSE27_0+(index-K_CURSE_OF_THE_BELL)*2+(uiLang!=0):index>=W_ALPHA?WF0+(index-W_ALPHA)*3+(uiLang?2:LEVEL(id)?1:0):index==K_ASCENDERS_BANE?(uiLang?ROOM_BLANK4:ROOM_BASE4):special?(uiLang?ROOM_BLANK0:LEVEL(id)?ROOM_PLUS0:ROOM_BASE0)+(index==K_NECRONOMICURSE?3:index-S_BITE)*3:
@@ -1222,10 +1332,7 @@ static void confirm_card(void){
     deals[sel].span=0;
     intents[intentN++]=(PlayIntent){sel,bt.hand[sel],target};
     sound(S_CLICK);
-    for(int j=1;j<bt.handN;j++){
-        int i=(sel+j)%bt.handN;
-        if(!queued_at(i)){sel=i;break;}
-    }
+    focus_free_card();
 }
 static void dispatch_card(void){
     PlayIntent a=intents[0];
@@ -1243,6 +1350,7 @@ static void dispatch_card(void){
         if(bt.pick||bt.ending||bt.timeStop||battle_result(&bt))intentN=0;
     }else intentN=0;
     sel=keep<bt.handN?keep:bt.handN?bt.handN-1:0;
+    focus_free_card();
     target=foe;fix_target(1);
 }
 
@@ -1387,7 +1495,7 @@ static void request_end(void){
 }
 static void player_input(u32 k,touchPosition tp){
     int pressed;
-    if(!mode&&!cardReady&&!aiming&&intentN&&((k&KEY_B)||((k&KEY_TOUCH)&&tp.py>=201&&tp.px<104))){intentN--;sound(S_CLICK);return;}
+    if(!mode&&!cardReady&&!aiming&&intentN&&((k&KEY_B)||((k&KEY_TOUCH)&&tp.py>=201&&tp.px<104))){intentN--;focus_free_card();sound(S_CLICK);return;}
     if(endWarning){
         if(k&(KEY_B|(swapXY?KEY_Y:KEY_X))){endWarning=false;return;}
         if((k&KEY_TOUCH)&&in(tp,12,140,144,50))endWarning=false;
@@ -1475,8 +1583,10 @@ static void player_input(u32 k,touchPosition tp){
     else if((k&(swapXY?KEY_X:KEY_Y))&&bt.handN)set_mode(3);
     else if(k&(KEY_DLEFT|KEY_DRIGHT)){
         int step=k&KEY_DLEFT?-1:1;
-        for(int i=sel+step;i>=0&&i<bt.handN;i+=step)
+        for(int distance=1;distance<bt.handN;distance++){
+            int i=(sel+bt.handN+step*distance)%bt.handN;
             if(!queued_at(i)){sel=i;break;}
+        }
     }
     else if((k&KEY_A)&&bt.handN&&!queued_at(sel)){cardReady=true;aimSince=tick;sound(S_HOVER);}
     else if(k&(swapXY?KEY_Y:KEY_X))request_end();
@@ -1749,6 +1859,8 @@ static void actor(int kind,float x,float y,int w,int h,int index){
     if(kind==BYRD&&!flying)kind=BYRD_DOWN;
     FoeMotion *m=index&&st==ST_BATTLE?motion+index-1:NULL;
     float opacity=1;
+    bool curling=m&&m->change&&!m->death&&m->from.alive&&m->from.kind==kind&&
+        (kind==GREEN_LOUSE||kind==1)&&m->from.key!=form_key(bt.e+index-1);
     if(m&&m->death){
         float t=1-m->death/(float)duration(44);
         opacity=clamp((1-t)*1.56f,0,1);
@@ -1767,6 +1879,13 @@ static void actor(int kind,float x,float y,int w,int h,int index){
             paint(FX_glowSpark,x+w*(j*.155f-.4f),y-h*(.21f+.7f*a),4,9,0,0xffd795,.6f*sinf(a*3.14f));
         }
         if(kind==HEXA||kind==BRONZE_ORB){w=fmaxf(1,w*opacity);h=fmaxf(1,h*opacity);}
+    }else if(curling){
+        // Curl Up can trigger on every louse at once. Fold a single grounded
+        // mesh through the pose swap instead of drawing both forms per enemy.
+        float t=clamp(1-m->change/(float)duration(27),0,1);
+        float fold=sinf(t*3.14159265f);
+        h=roundf(h*(1-.24f*fold));
+        w=roundf(w*(1-.11f*fold));
     }else if(m&&m->change&&kind!=AWAKENED){
         float t=1-m->change/(float)duration(m->split?34:27),q=ease01(t);
         FoePose f=m->from;
@@ -1837,6 +1956,10 @@ static void actor(int kind,float x,float y,int w,int h,int index){
         if(phase<0){
             if(since<23&&(row?row[1].n:extraTicks[kind-WALKER][1])){key=1;phase=since/23.f;}
             else if(since<16&&shake&&kind!=COLLECTOR)x+=(index?1:-1)*(int)(4*sinf(since*.24f)*expf(-since*.095f));
+        }
+        if(curling){
+            key=m->change*2>duration(27)?m->from.key:form_key(bt.e+index-1);
+            phase=-1;
         }
         if(index)alpha=opacity;
     }
@@ -2222,6 +2345,30 @@ static void battle_draw_top(void){
     if(bt.handN&&(drag_live()||(cardReady&&!self&&!all)))aim_upper(heroX,self);
 }
 
+static const char *relic_lore(int id){
+    static const char *const story[]={"В другом мире богатство измеряется пройденным путём.",
+        "Стоило взглянуть на мир иначе, как он обрёл новую глубину.",
+        "Пока один мир спит, другой набирается сил."};
+    if(id>=I_DimensionalCoin&&id<=I_DimensionalRest)return story[id-I_DimensionalCoin];
+#ifdef HAVE_RELIC_LORE
+    if((unsigned)id<I_DimensionalCoin&&(unsigned)uiLang<LANG_COUNT)
+        return relicStories[uiLang*I_DimensionalCoin+id];
+#endif
+    return "";
+}
+// Never shrink or cut off a gameplay effect to make room for flavor text.
+static bool relic_info(int id,int x,int y,tl_box area){
+    const char *effect=relic_desc(id);
+    tl_result a=fit_text(effect,NULL,0,x,y,area,WHITE,true);
+    int skip=a.height+6;
+    const char *lore=relic_lore(id);
+    if(!*lore||a.consumed!=strlen(tr(effect))||area.height-skip<10)return false;
+    tl_box quote={area.width,area.height-skip,10,13,1,4,area.align};
+    tl_result b=fit_text(lore,NULL,0,x,y+skip,quote,ICE,false);
+    if(!b.lines||b.consumed!=strlen(tr(lore))||b.height>quote.height)return false;
+    fit_text(lore,NULL,0,x,y+skip,quote,0xa7c9d4,true);
+    return true;
+}
 static void details(void){
     if(mode==4){orb_details();return;}
     if(mode==1){
@@ -2239,16 +2386,17 @@ static void details(void){
         inventory_rows();
         bool relic=item<run.relicN;
         panel(7,83,306,relic?110:67);
-        const char *name,*desc;
-        if(item<run.relicN){
-            const RelicDef *r=RELICS+run.relics[item];name=r->name;desc=relic_desc(run.relics[item]);
+        const char *name,*desc=NULL;
+        if(relic){
+            name=relic_name(run.relics[item]);
         }else{
             int p=(*potion_slot(item-run.relicN));
             name=p?POTIONS[p].name:"Пустой слот";
             desc=p?POTIONS[p].desc:"Зелья можно найти после боя.";
         }
         fit_text(name,NULL,0,20,88,(tl_box){280,18,10,16,1,1,TL_LEFT},AMBER,true);
-        fit_text(desc,NULL,0,20,107,(tl_box){280,relic?78:37,9,14,1,relic?6:3,TL_LEFT},WHITE,true);
+        if(relic)relic_info(run.relics[item],20,107,(tl_box){280,78,9,14,1,6,TL_LEFT});
+        else fit_text(desc,NULL,0,20,107,(tl_box){280,37,9,14,1,3,TL_LEFT},WHITE,true);
         if(can_use())button(80,151,160,42,"A   Использовать",true);
         if(item>=run.relicN&&*potion_slot(item-run.relicN)){
             button(241,151,76,42,"X  Сброс",false);
@@ -2568,9 +2716,9 @@ static void chest_draw(bool top){
         panel(12,5,296,114);
         if(chestRelic>=0){
             const RelicDef *r=RELICS+chestRelic;
-            center(160,12,18,AMBER,"%s",r->name);
+            center(160,12,18,AMBER,"%s",relic_name(chestRelic));
             center(160,34,13,tier_color(r->rarity),"%s реликвия",tier_name(r->rarity));
-            fit_text(r->desc,NULL,0,24,52,(tl_box){272,60,10,14,1,4,TL_CENTER},WHITE,true);
+            relic_info(chestRelic,24,52,(tl_box){272,60,10,14,1,4,TL_CENTER});
         }
         if(chestGold)center(160,120,15,AMBER,"+%d золота",chestGold);
         if(sapphire_available()){
@@ -2718,6 +2866,10 @@ int main(void) {
     resume=load_saved_run(&run);
     if(resume&&!run.variant&&!run.unlocks[3])progress_snapshot(&run);
     st=ST_TITLE;
+#ifdef UPDATE_ONLY
+    const char *bootStatus=resume?"StS3D 1.0.2 update ready, run loaded":"StS3D 1.0.2 update ready, no run";
+    svcOutputDebugString(bootStatus,strlen(bootStatus));
+#endif
 #ifdef SCENE_CAPTURE
     unsigned captureFrame=0;
 #endif
@@ -2742,7 +2894,9 @@ int main(void) {
             run.playMs+=(unsigned)(frameStart-previousFrame);
         previousFrame=frameStart;
         hidScanInput();
-        u32 k = hidKeysDown();
+        circlePosition stick;
+        hidCircleRead(&stick);
+        u32 k=directions(hidKeysDown())|circle_press(stick.dx,stick.dy);
         if(ignoreHeld){k=0;if(!hidKeysHeld())ignoreHeld=false;}
 
         touchPosition tp; hidTouchRead(&tp);
@@ -2938,7 +3092,8 @@ int main(void) {
         // the opaque first scene, before recording either eye.
         if(primeTexture){art(SLATE,0,0,1,1);C2D_Flush();primeTexture=false;}
         stereo_begin(slider);
-        if(overlay==PAUSED&&run.modifiers)art(SLATE,0,0,400,240);
+        if(pauseMap)map_layer(true);
+        else if(overlay==PAUSED&&run.modifiers)art(SLATE,0,0,400,240);
         else if(deckOpen&&browserN&&browserKind==LIBRARY&&library_hidden(browserIds[deckIndex]))unknown_card(browserIds[deckIndex]);
         else if(deckOpen&&browserN&&glossaryOpen)glossary_draw(browserIds[deckIndex]);
         else if(deckOpen&&browserN)compare_draw(browserIds[deckIndex]);
@@ -2961,7 +3116,7 @@ int main(void) {
         if((st==ST_MAP||st==ST_CHEST)&&!deckOpen&&!overlay)draw_obtained();
         if(!overlay&&!deckOpen&&!tutorial&&!actTime){draw_gains();draw_upgrade();}
         if(tutorial==ITEM_TUTORIAL)mark_tutorial_slot();
-        if(overlay&&overlay!=ABOUT_GAME&&st!=ST_TITLE)pause_draw_top();
+        if(overlay&&!pauseMap&&overlay!=ABOUT_GAME&&st!=ST_TITLE)pause_draw_top();
         if(actTime&&st!=ST_TITLE&&!overlay)act_banner(true);
         static int fade;
         if(prev!=st&&!overlay)fade=duration(21);

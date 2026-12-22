@@ -33,7 +33,25 @@ The release configuration uses the internal target name `StS3D-Polish0922`. It o
 .\build\bootstrap\tools\runtime\python.exe -I -X utf8 -B -u package_cia.py --orbit --makerom build/bootstrap/tools/makerom.exe
 ```
 
-The result is `StS3D-1.0.1-HOME-Orbit.cia`. The packager checks the animated banner, icon and launch settings. To test another C change, repeat only compilation and packaging. This route uses the 1.0.1 resource layout. Changes to texture indices or resource formats also require updating the conversion recipe.
+The result is `StS3D-1.0.2-HOME-Orbit.cia`. The packager checks the animated banner, icon and launch settings. To test another C change, repeat only compilation and packaging. This route uses the 1.0.1 resource layout. Changes to texture indices or resource formats also require updating the conversion recipe.
+
+## Update and Windows builder
+
+The preparation step also generates `build/relic_lore.h` from the owner's local translations. Keep this generated header out of Git. To build the update for users with 1.0.1 installed, compile the separate ELF in MSYS2.
+
+```sh
+make RIG_LAB=1 UPDATE_ONLY=1 -j4
+```
+
+From PowerShell, package and validate the update with the same local tools.
+
+```powershell
+.\build\bootstrap\tools\runtime\python.exe -I -X utf8 -B package_update.py
+```
+
+The output is `StS3D-1.0.2-Update.cia`. The update uses the existing installation's banner and RomFS and keeps the same save directory.
+
+For a Windows distribution with this unchanged resource layout, run `.\Builder\Repack-Builder.ps1` after compiling the **full** release ELF. This needs Python on PATH, `arm-none-eabi-strip`, the .NET Framework x64 compiler and the verified 1.0.1 builder. It reuses the original conversion recipe and replaces just its ARM executable, packaging script and title settings. Test with `.\Builder\smoke.ps1` and run the resulting builder against a supported Steam installation.
 
 ## Source layout and checks
 

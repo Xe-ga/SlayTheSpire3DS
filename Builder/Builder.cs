@@ -21,7 +21,7 @@ namespace StS3D {
 static class Steam {
     internal const string Jar = "desktop-1.0.jar";
     internal const string Java = @"jre\bin\java.exe";
-    internal const string FileName = "StS3D-1.0.1.cia";
+    internal const string FileName = "StS3D-1.0.2.cia";
     internal static string Folder(string value) {
         string path = Path.GetFullPath(value.Trim('"'));
         return File.Exists(path) ? Path.GetDirectoryName(path) : path;
@@ -279,7 +279,7 @@ sealed class MainWindow : Form {
         b.Click+=f;Controls.Add(b);return b;
     }
     internal MainWindow(){
-        Text="StS3D Builder  ·  1.0.1";
+        Text="StS3D Builder  ·  1.0.2";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         ClientSize=new Size(654,478);StartPosition=FormStartPosition.CenterScreen;

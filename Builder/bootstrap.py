@@ -50,4 +50,9 @@ Path("source/scene_text.h").write_text(
 for header in ("credits30.h", "enemy_lines.h", "heart_lines.h", "catalog.inc",
                "items.inc", "event_options.h", "scene_text.h"):
     shutil.copyfile(app / "source" / header, root / "source" / header)
+# The update needs to work with the already installed 1.0.1 RomFS.
+os.chdir(root)
+sys.path.insert(0, str(root))
+from relic_lore import generate
+generate(stage / "localization")
 print("Source preparation complete.")

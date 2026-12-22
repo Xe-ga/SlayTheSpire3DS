@@ -26,7 +26,7 @@
     reward_draw_top();screen();reward_draw_bot();screen();
     cursor=1;accept_offer(-1);tick+=75;SCENE(buyLine==1);
     reward_draw_top();screen();reward_draw_bot();screen();
-    reward_update(KEY_B,p);merchant_update(KEY_B,p);SCENE(st==ST_MAP);
+    reward_update(KEY_B,p);merchant_update(KEY_B,p);merchant_update(KEY_A,p);SCENE(st==ST_MAP);
     reset_page(BOSS_ITEMS,"Реликвия босса");
     bossItems[0]=I_TinyHouse;bossItems[1]=I_Astrolabe;bossItems[2]=I_EmptyCage;
     reward_draw_top();screen();reward_draw_bot();screen();

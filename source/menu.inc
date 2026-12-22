@@ -274,7 +274,27 @@ static int menu_count(void){
 #include "collection.inc"
 #include "modes28.inc"
 #include "submenu.inc"
+static bool pause_has_map(void){
+    return overlay==PAUSED&&!previewMap&&(st==ST_BATTLE||st==ST_EVENT||
+        st==ST_MERCHANT||st==ST_REWARD||st==ST_CHEST||st==ST_CAMP);
+}
 static void menu_update(u32 k,touchPosition p){
+    if(pauseMap){
+        if(close_map_view(k,p)){
+            pauseMap=false;
+            if(k&KEY_START)change_menu(NO_MENU);
+            else sound(S_CLICK);
+        }
+        return;
+    }
+    if(pause_has_map()&&((k&KEY_Y)||((k&KEY_TOUCH)&&in(p,74,193,172,43)))){
+        // No map_view_init: a boss room has no next row. Preserve the
+        // underlying room selection, browser cursor and battle queue.
+        if(run.route&0x80000000u)generate_rooms();
+        dragging=false;speed=0;
+        goalY=scrollY=run.floor?-STEP_Y+(run.floor==last_floor()?BOSS_GAP:0):0;
+        pauseMap=true;sound(S_MAP_OPEN);return;
+    }
     if(st==ST_TITLE&&!overlay&&openingFrame<INTRO_DONE){
         if(k&(KEY_A|KEY_B|KEY_START|KEY_TOUCH))openingFrame=INTRO_DONE;
         else openingFrame++;
@@ -382,6 +402,7 @@ static void menu_update(u32 k,touchPosition p){
         if(k&KEY_SELECT){open_browser(LIBRARY);return;}
     }
     int n=menu_count(),top=n==8?35:n==5?36:55,step=n==8?24:n==5?39:43;
+    if(pause_has_map()){top=47;step=36;}
     if(!overlay&&st==ST_TITLE){top=title_top();step=title_step();}
     int delta=(k&KEY_DUP)?-1:(k&KEY_DDOWN)?1:0;
     if(confirm)delta=(k&KEY_DLEFT)?-1:(k&KEY_DRIGHT)?1:delta;
@@ -576,8 +597,8 @@ static void title_draw(void){
         }
         paint(relic_art(relic),slide+15,179,43,43,0,0x060814,.55f);
         art(relic_art(relic),slide+13,176,43,43);
-        fit_text(RELICS[relic].name,NULL,0,slide+61,167,(tl_box){218,21,12,17,1,0,TL_LEFT},AMBER,true);
-        fit_text(RELICS[relic].desc,NULL,0,slide+61,190,(tl_box){206,47,11,14,3,0,TL_LEFT},WHITE,true);
+        fit_text(relic_name(relic),NULL,0,slide+61,167,(tl_box){218,21,12,17,1,0,TL_LEFT},AMBER,true);
+        fit_text(relic_desc(relic),NULL,0,slide+61,190,(tl_box){206,47,11,14,3,0,TL_LEFT},WHITE,true);
         return;
     }
     title_reveal();
@@ -590,9 +611,9 @@ static void title_draw(void){
     }
     else if(historyError)text(12,219,.46,WHITE,0,"Ошибка записи истории на SD");
 #ifdef OPEN_TEST
-    if(!overlay)text(272,219,.44,AMBER,0,"OPEN TEST   1.0.1");
+    if(!overlay)text(272,219,.44,AMBER,0,"OPEN TEST   1.0.2");
 #else
-    if(!overlay)text(300,219,.44,ICE,0,"3DS   1.0.1");
+    if(!overlay)text(300,219,.44,ICE,0,"3DS   1.0.2");
 #endif
     if(overlay==SEED_ENTRY&&customEditor){
         tooltip(20,92,360,65);center(200,111,19,AMBER,"Правила %d / %d       Код %08X",__builtin_popcountll(customRules),RULE_COUNT,seedValue);
@@ -608,6 +629,7 @@ static void title_draw(void){
     }
 }
 static void menu_draw(void){
+    if(pauseMap){map_layer(false);return;}
     if(st==ST_TITLE&&openingFrame<INTRO_TEAM){opening_draw(false);return;}
     if(overlay==RULES||overlay==HISTORY){records_draw(false);return;}
     if(subpage()){sub_draw(false);return;}
@@ -714,7 +736,9 @@ static void menu_draw(void){
     if(overlay==PAUSED&&run.modifiers){
         art(PAD_LB,14,15,23,22);art(PAD_RB,283,15,23,22);
     }
-    int y=55,step=43;
+    bool mapButton=pause_has_map();
+    int y=mapButton?47:55,step=mapButton?36:43;
+    if(mapButton)keyed_button(74,193,172,43,'Y',"Карта",false);
     art(UI_SCROLL,41,6,238,41);center(160,15,20,AMBER,"Пауза");
     for(int i=0;i<n;i++){
         const char *label=((const char*[]){"Продолжить","Настройки","В главное меню","Выйти из игры"})[i];
@@ -778,7 +802,7 @@ static void result_draw(bool top){
                 paint(GLOW,x-46,81,92,92,0,0xffcd6f,.4f);
                 if(relic)art(relic_art(id),x-32,98,64,64);
                 else card_face(NULL,id,x-30,87,60,84,0);
-                fit_text(relic?RELICS[id].name:card_def(id)->name,NULL,0,x-56,173,(tl_box){112,32,10,14,1,2,TL_CENTER},WHITE,true);
+                fit_text(relic?relic_name(id):card_def(id)->name,NULL,0,x-56,173,(tl_box){112,32,10,14,1,2,TL_CENTER},WHITE,true);
             }
         }else{
             const char *labels[]={"Пройдено этажей","Враги","Элиты","Боссы","Возвышение","Бонусы"};

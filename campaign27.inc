@@ -90,7 +90,7 @@ static int through27(void){
             chest_update((run.seenEvents&SAPPHIRE)?KEY_A:KEY_X,p);
         }else if(st==ST_MERCHANT){
             merchant_update(KEY_A,p);CHECK(st==ST_REWARD&&shop);
-            reward_update(KEY_B,p);merchant_update(KEY_B,p);
+            reward_update(KEY_B,p);merchant_update(KEY_B,p);CHECK(st==ST_MERCHANT&&leaveShop);merchant_update(KEY_A,p);
         }else if(st==ST_REWARD)reward_update(KEY_B,p);
         else return __LINE__;
     }

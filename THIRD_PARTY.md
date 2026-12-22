@@ -4,7 +4,7 @@
 
 **3DS port** — PamfiT. Built using [devkitPro](https://devkitpro.org/), [libctru](https://github.com/devkitPro/libctru), [citro2d](https://github.com/devkitPro/citro2d), [citro3d](https://github.com/devkitPro/citro3d) and [zlib](https://zlib.net/).
 
-## Windows builder 1.0.1
+## Windows builder 1.0.2
 
 | Component | Purpose |
 | --- | --- |

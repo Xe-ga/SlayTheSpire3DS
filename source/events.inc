@@ -34,7 +34,7 @@ static void lose_idol(void){
 static bool event_relic(void){
     int id=gen_relic_reward(&run);
     if(id<0)return false;
-    take_relic(&run,id);ui_print(msg,sizeof msg,"Реликвия   %s",RELICS[id].name);
+    take_relic(&run,id);ui_print(msg,sizeof msg,"Реликвия   %s",relic_name(id));
     relic_followup(id);return returnPage!=0;
 }
 
@@ -42,6 +42,7 @@ static bool event_relic(void){
 #include "side_rooms.inc"
 #include "event_labels.inc"
 static void begin_event(bool intro){
+    previewMap=false;
     roomStep=0;roomTick=tick;answerOverride=-1;skullReturn=deadReturn=false;
     obtainedId=-1;eventPending=resultPage=false;storyPage=storyField=0;storyPages=1;pickedCard=-1;
     idolTrap=false;st=ST_EVENT;eventSel=tries=impact=0;shop=false;
@@ -84,6 +85,7 @@ static void begin_event(bool intro){
 #include "room_dialog.inc"
 static int option_top(void){return 44+(4-optionCount)*17;}
 static void event_draw(bool top){
+    if(previewMap){map_layer(top);return;}
     if((eventId==MATCH_GAME||eventId==WHEEL_GAME)&&mini_draw(top))return;
     if(!resultPage&&labelsLang!=uiLang)event_options();
     if(room_dialog()){draw_room_dialog(top);return;}
@@ -181,6 +183,7 @@ static void event_draw(bool top){
         return;
     }
     center(160,11,18,AMBER,eventId==NEOW?"Дар Неоу":"Ваш выбор");
+    if(eventId==NEOW&&neowPhase!=NEOW_GRANTED)keyed_button(222,2,96,36,'Y',"Карта",false);
     for(int i=0;i<optionCount;i++){
         bool active=eventSel==i;
         int y=option_top()+45*i;
@@ -194,6 +197,15 @@ static void event_draw(bool top){
     }
 }
 static void event_update(u32 k,touchPosition p){
+    // Read-only route preview. Never call enter_map, take_node or save_run here.
+    if(previewMap){
+        if(close_map_view(k,p))previewMap=false;
+        return;
+    }
+    if(eventId==NEOW&&!resultPage&&neowPhase!=NEOW_GRANTED&&
+       ((k&(KEY_Y|KEY_SELECT))||((k&KEY_TOUCH)&&in(p,222,0,98,41)))){
+        map_view_init();previewMap=true;return;
+    }
     if((eventId==MATCH_GAME||eventId==WHEEL_GAME)&&mini_input(k,p))return;
     if(!resultPage&&labelsLang!=uiLang)event_options();
     if(eventId!=NEOW&&storyPages>1){
@@ -329,7 +341,7 @@ static void event_update(u32 k,touchPosition p){
         event_damage(scrap_damage());
         if(run.hp>0){
             if((int)(roll_at(run.floor,700+tries)%100)<99-scrap_odds()){tries++;event_options();sound(S_REJECT);return;}
-            int id=gen_relic_reward(&run);if(id>=0){take_relic(&run,id);ui_print(msg,sizeof msg,"Реликвия   %s",RELICS[id].name);relic_followup(id);if(returnPage)return;}
+            int id=gen_relic_reward(&run);if(id>=0){take_relic(&run,id);ui_print(msg,sizeof msg,"Реликвия   %s",relic_name(id));relic_followup(id);if(returnPage)return;}
         }
         break;
     case WALL:open_browser((int[]){PURGE,CHANGE,SMITH}[i]);return;

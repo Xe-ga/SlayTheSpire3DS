@@ -118,7 +118,9 @@ static void draw_obtained(void){
     scene_depth(0);
 }
 #include "coin_io.inc"
+static bool leaveShop;
 static void begin_shop(void){
+    leaveShop=false;
     coin_open();
     sound(S_HELLO);pointTick=speechTick=tick;buyLine=-1;replyDelay=0;
     reset_page(STORE,"Торговец");
@@ -149,14 +151,14 @@ static bool selectable(int i){
 static void relic_followup(int id){
     int where=shop?BACK_SHOP:st!=ST_REWARD?BACK_MAP:page==BOSS_ITEMS?BACK_WIN:BACK_LIST;
     if(id==I_CallingBell){
-        reset_page(LIST,RELICS[id].name);returnPage=where;relicChoice=id;
+        reset_page(LIST,relic_name(id));returnPage=where;relicChoice=id;
         for(int tier=R_COMMON;tier<=R_RARE;tier++)give(GOODS_RELIC,bell_relic(&run,tier));
         if(run.deckN&&DECK_OF(&run)[run.deckN-1]==K_CURSE_OF_THE_BELL)obtain_fx(K_CURSE_OF_THE_BELL);
         sound(S_BELL);
         return;
     }
     if(id==I_Orrery||id==I_Cauldron||id==I_TinyHouse){
-        reset_page(LIST,RELICS[id].name);returnPage=where;relicChoice=id;
+        reset_page(LIST,relic_name(id));returnPage=where;relicChoice=id;
         if(id==I_Orrery)for(int j=0;j<5;j++)offer_cards(ROOM_NORMAL,j);
         else if(id==I_Cauldron)for(int j=0;j<5;j++)give(GOODS_POTION,roll_potion(&run));
         else{give(GOODS_POTION,roll_potion(&run));offer_cards(ROOM_NORMAL,0);}
@@ -172,8 +174,15 @@ static void relic_followup(int id){
     returnPage=0;
 }
 static void merchant_update(u32 k,touchPosition p){
-    if((k&KEY_B)||((k&KEY_TOUCH)&&in(p,47,157,226,50))){enter_map();return;}
-    if((k&KEY_A)||((k&KEY_TOUCH)&&in(p,47,84,226,58))){
+    bool top=(k&KEY_A)||((k&KEY_TOUCH)&&in(p,47,84,226,58));
+    bool bottom=(k&KEY_B)||((k&KEY_TOUCH)&&in(p,47,157,226,50));
+    if(leaveShop){
+        if(bottom)leaveShop=false;
+        else if(top){leaveShop=false;enter_map();}
+        return;
+    }
+    if(bottom){leaveShop=true;return;}
+    if(top){
         reset_page(STORE,"Торговец");sound(S_RUG_OPEN);pointTick=speechTick=tick;buyLine=-1;replyDelay=0;
     }
 }
@@ -196,8 +205,9 @@ static void merchant_draw(bool top){
     }else{
         center(160,28,21,AMBER,"Торговец");
         center(160,56,14,WHITE,"Золото   %d",run.gold);
-        button(47,84,226,54,"A   Посмотреть товары",true);
-        button(47,157,226,46,"B   Уйти",false);
+        if(leaveShop)keyed_button(47,84,226,54,'A',"Уйти",true);
+        else button(47,84,226,54,"A   Посмотреть товары",true);
+        button(47,157,226,46,leaveShop?"B   Назад":"B   Уйти",false);
     }
 }
 static void leave_rewards(void){
@@ -279,7 +289,10 @@ static void reward_update(u32 k,touchPosition p){
     bool tap=k&KEY_TOUCH,accept=k&KEY_A;
     int n=offer_count(),*selected=page==SWAP?&swapIndex:page==CARDS_PICK?&rewardSel:&cursor;
     bool cardPage=page==CARDS_PICK||(page==STORE&&cursor<7&&!merchant.stock[cursor].sold);
-    if(page==CARDS_PICK&&tap&&p.py<27&&p.px>=160){rewardCompare=!rewardCompare;return;}
+    if(page==CARDS_PICK&&((k&(KEY_L|KEY_SELECT))||(tap&&p.py<29&&p.px<102))){
+        open_browser(MASTER);return;
+    }
+    if(page==CARDS_PICK&&tap&&p.py<29&&p.px>=193){rewardCompare=!rewardCompare;return;}
     if(cardPage&&(k&KEY_Y)){rewardCompare=!rewardCompare;return;}
     if(rewardCompare){if(k&(KEY_B|KEY_TOUCH|KEY_A|KEY_X))rewardCompare=false;return;}
     if(k&KEY_B){
@@ -294,7 +307,7 @@ static void reward_update(u32 k,touchPosition p){
     if(d){
         *selected=page==STORE?shelf_next(cursor,k):(*selected+n+d)%n;pointTick=tick;feedback[0]=0;sound(S_HOVER);
     }
-    if(page==CARDS_PICK&&has_relic(&run,I_SingingBowl)&&((k&KEY_X)||(tap&&p.py<27&&p.px<145))){
+    if(page==CARDS_PICK&&has_relic(&run,I_SingingBowl)&&((k&KEY_X)||(tap&&p.py<29&&p.px>=102&&p.px<193))){
         run.maxhp+=2;heal_run(&run,2);collect();return;
     }
     if(tap){
@@ -314,7 +327,7 @@ static void reward_update(u32 k,touchPosition p){
                 return;
             }
             accept=true;
-        }else if(page==CARDS_PICK&&p.py<27){rewardCompare=true;return;}
+        }else if(page==CARDS_PICK&&p.py<29)return;
         else if(page==SWAP){if(in(p,11,28,298,32*n))next=(p.py-28)/32;}
         else if(page==BOSS_ITEMS){
             for(int i=0;i<3;i++)if(in(p,(int[]){120,36,204}[i],i?104:42,80,78))next=i;
@@ -354,7 +367,7 @@ static int icon_of(Offer a){
 }
 static const char *label_of(Offer a){
     switch(a.type){
-    case GOODS_RELIC:return RELICS[a.id].name;
+    case GOODS_RELIC:return relic_name(a.id);
     case GOODS_POTION:return POTIONS[a.id].name;
     case GOODS_GOLD:return "Золото";
     case GOODS_PURGE:return "Удаление карты";
@@ -420,10 +433,12 @@ static void reward_details(void){
         fit_text(label_of(a),NULL,0,115,89,(tl_box){256,28,11,18,1,2,TL_LEFT},AMBER,true);
         int rarity=a.type==GOODS_RELIC?RELICS[a.id].rarity:a.type==GOODS_POTION?POTIONS[a.id].rarity:-1;
         if(rarity>=0)text(115,119,.45,tier_color(rarity),0,"%s",tier_name(rarity));
-        const char *desc=a.type==GOODS_RELIC?relic_desc(a.id):a.type==GOODS_POTION?POTIONS[a.id].desc:
+        const char *desc=a.type==GOODS_POTION?POTIONS[a.id].desc:
             a.type==GOODS_PURGE?"Уберите одну карту из колоды. Один раз за визит.":
             a.type==GOODS_PICK?"Посмотрите карты и выберите одну. Можно вернуться к списку наград.":"Потратьте у торговца на пути к вершине.";
-        fit_text(desc,NULL,0,115,137,(tl_box){257,58,10,15,1,5,TL_LEFT},WHITE,true);
+        tl_box info={257,58,10,15,1,5,TL_LEFT};
+        if(a.type==GOODS_RELIC)relic_info(a.id,115,137,info);
+        else fit_text(desc,NULL,0,115,137,info,WHITE,true);
         if(a.type==GOODS_GOLD)center(64,193,17,AMBER,"+%d",a.id);
     }
     if(*feedback)fit_text(feedback,NULL,0,119,198,(tl_box){162,26,10,13,1,2,TL_LEFT},0xffbb88,true);
@@ -528,13 +543,16 @@ static void reward_draw_bot(void){
             int x=(int[]){160,76,244}[i],y=i?135:75;
             if(i==cursor)paint(GLOW,x-47,y-45,94,90,0,0xffd044,1);
             sprite(relic_art(bossItems[i]),x,y+25,51,51);
-            const char*name=RELICS[bossItems[i]].name;
+            const char*name=relic_name(bossItems[i]);
             fit_text(name,NULL,0,x-56,y+26,(tl_box){112,31,9,14,1,2,TL_CENTER},i==cursor?AMBER:WHITE,true);
         }
     }else{
-        if(has_relic(&run,I_SingingBowl)){art(PAD_X,9,6,16,16);center(83,6,13,WHITE,"+2 макс. ОЗ");}
-        else center(81,5,15,WHITE,"Выберите карту");
-        art(PAD_Y,186,6,16,16);center(252,6,13,ICE,rewardCompare?"Подробнее":"Улучшение");
+        keyed_button(1,0,101,30,'L',"Колода",false);
+        if(has_relic(&run,I_SingingBowl)){
+            art(PAD_X,108,7,16,16);
+            art(HEART,129,7,16,16);center(163,7,14,WHITE,"+2");
+        }
+        keyed_button(193,0,126,30,'Y',rewardCompare?"Подробнее":"Улучшение",rewardCompare);
         for(int i=0;i<pickN;i++){
             int x=(2*i+1)*160/pickN,y=i==rewardSel?35:44,w=pickN>3?72:91;
             int id=reward[i],r=card_def(id)->rarity;

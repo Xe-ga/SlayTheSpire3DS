@@ -10,10 +10,13 @@ tour='--tour' in sys.argv
 orbdemo='--orbs' in sys.argv or tour
 record='--demo' in sys.argv or orbdemo
 tool='arm-none-eabi-'
+group_hits='--group-hits' in sys.argv
+tool_flags=['-DGROUP_HIT_TEST'] if group_hits else []
 campaign='--campaign' in sys.argv
 elf='build/campaign27.elf' if campaign else 'build/scenes29.elf' if scenes else 'build/ui_test.elf'
+if group_hits:elf='build/group_hits.elf'
 binary=elf[:-4]+'.bin'
-subprocess.run([tool+'gcc',*(['-DDIM_SCENES'] if dimensions else []),*(['-DCAMPAIGN_TEST','-ffunction-sections','-Wl,--gc-sections','source/store.c'] if campaign else []),*(['-DSCENE_TEST'] if scenes else []),*(['-DORB_DEMO','-DTOUR'] if tour else ['-DORB_DEMO'] if orbdemo else ['-DRECORD_DEMO'] if record else []),'-Og' if '--quick' in sys.argv else '-O2','-marm','-march=armv6k','-mfloat-abi=soft','-nostartfiles',
+subprocess.run([tool+'gcc',*tool_flags,*(['-DDIM_SCENES'] if dimensions else []),*(['-DCAMPAIGN_TEST','-ffunction-sections','-Wl,--gc-sections','source/store.c'] if campaign else []),*(['-DSCENE_TEST'] if scenes else []),*(['-DORB_DEMO','-DTOUR'] if tour else ['-DORB_DEMO'] if orbdemo else ['-DRECORD_DEMO'] if record else []),'-Og' if '--quick' in sys.argv else '-O2','-marm','-march=armv6k','-mfloat-abi=soft','-nostartfiles',
     '-Wl,-Ttext=0x10000,-e,test','ui_test.c','source/layout.c','source/describe.c','source/battle.c','source/data.c','source/cards.c','source/monsters.c','-lm','--specs=nosys.specs','-o',elf],check=True)
 subprocess.run([tool+'objcopy','-O','binary',elf,binary],check=True)
 addr=struct.unpack_from('<I',Path(elf).read_bytes(),24)[0]
@@ -33,7 +36,10 @@ cpu.reg_write(UC_ARM_REG_SP,0x1f00000)
 cpu.reg_write(UC_ARM_REG_LR,0xff0000)
 cpu.emu_start(addr,0xff0000,count=8000000000 if campaign else 4000000000)
 assert cpu.reg_read(UC_ARM_REG_PC)==0xff0000
-assert cpu.reg_read(UC_ARM_REG_R0)==0,('campaign27.inc line' if campaign else 'ui_test.c line',cpu.reg_read(UC_ARM_REG_R0))
+assert cpu.reg_read(UC_ARM_REG_R0)==0,('group_hit_checks.inc line' if group_hits else 'campaign27.inc line' if campaign else 'ui_test.c line',cpu.reg_read(UC_ARM_REG_R0))
+if group_hits:
+    print('ARM group-hit scenarios and navigation checks OK')
+    sys.exit(0)
 if campaign:
     print('A20 Neow to Heart, 52 connected rooms, 54 save loads, 3 keys, 5 boss fights, 693 daily combinations x 4 heroes, 366 dates, midnight rollover, rule and badge text in 25 language packs, A20 custom run, room recovery, records and 12 achievements OK')
     sys.exit(0)

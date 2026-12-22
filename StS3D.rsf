@@ -22,5 +22,5 @@ AccessControlInfo:
     - DirectSdmc
 SystemControlInfo:
   SaveDataSize: 0KB
-  RemasterVersion: 1
+  RemasterVersion: 2
   StackSize: 0x80000

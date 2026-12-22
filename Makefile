@@ -56,6 +56,11 @@ ifeq ($(RIG_LAB),1)
 TARGET := StS3D-Polish0922
 BUILD := build-polish0922
 CFLAGS += -DRIG_LAB
+ifeq ($(UPDATE_ONLY),1)
+TARGET := StS3D-Update
+BUILD := build-update
+CFLAGS += -DUPDATE_ONLY
+endif
 ifeq ($(OPEN_TEST),1)
 TARGET := StS3D-OpenTest
 BUILD := build-open33
@@ -222,7 +227,7 @@ endif
 
 #---------------------------------------------------------------------------------
 all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile $(if $(filter 1,$(UPDATE_ONLY)),$(OUTPUT).elf)
 
 $(BUILD):
 	@mkdir -p $@
@@ -296,10 +301,10 @@ export APP_AUTHOR := Unofficial homebrew
 
 
 ifeq ($(RIG_LAB),1)
-export APP_TITLE := StS 3DS - 1.0.1
+export APP_TITLE := StS 3DS - 1.0.2
 export APP_DESCRIPTION := Standard profile
 ifeq ($(OPEN_TEST),1)
-export APP_TITLE := StS 3DS - Open Test 1.0.1
+export APP_TITLE := StS 3DS - Open Test 1.0.2
 export APP_DESCRIPTION := All content unlocked / Separate test profile
 endif
 endif

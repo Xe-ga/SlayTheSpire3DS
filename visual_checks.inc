@@ -516,19 +516,22 @@
     scaled.difficulty=3;CHECK(enemy_intent(&scaled).val==10);
     scaled.kind=HEART_BOSS;scaled.move=1;CHECK(enemy_intent(&scaled).hits==12);
     scaled.difficulty=4;CHECK(enemy_intent(&scaled).hits==15);
-    for(int h=0;h<3;h++){
+    // Unlock schedules differ by character, even when a relic is shared.
+    static const char stages[4][6]={"CRCCR","CRCRC","CCCRR","CCCRR"};
+    for(int h=0;h<4;h++){
         run.silent=h;
         for(int u=1;u<=5;u++){
-            int n=0;run.unlocks[h]=u;
+            int cards=0,relics=0;run.unlocks[h]=u;
             for(int id=color_first(&run);id<color_end(&run);id++){
                 bool before=pool_card(&run,id);run.unlocks[h]++;
-                n+=!before&&pool_card(&run,id);run.unlocks[h]--;
+                cards+=!before&&pool_card(&run,id);run.unlocks[h]--;
             }
             for(int id=0;id<I_END;id++){
                 bool before=pool_relic(&run,id);run.unlocks[h]++;
-                n+=!before&&pool_relic(&run,id);run.unlocks[h]--;
+                relics+=!before&&pool_relic(&run,id);run.unlocks[h]--;
             }
-            CHECK(n>=2&&n<=3);
+            CHECK(cards+relics==3);
+            CHECK(cards==(stages[h][u-1]=='C'?3:0));
         }
     }
     run_new(&run);run.floor=10;run.foesKilled=8;run.eliteWins=1;won=false;st=ST_OVER;log_result(&run,false);
@@ -610,7 +613,10 @@
     }
     uiLang=0;load_strings(0);change_menu(NO_MENU);
     run_new(&run);run.boss=4;run.floor=0;enter_map();actTime=0;notice=0;
-    goalY=9999;map_update(0,p);scrollY=goalY;CHECK(ny(last_floor())==CREST_Y);
+    // The act intro still frames the boss on top. Manual panning can
+    // carry the emblem all the way down to the touch screen.
+    goalY=9999;map_update(0,p);scrollY=goalY;CHECK(ny(last_floor())==336);
+    scrollY=goalY=crest_scroll();CHECK(ny(last_floor())==CREST_Y);
     map_layer(true);screen();map_layer(false);screen();
     start_battle(ROOM_NORMAL);intro=0;mode=2;item=0;
     int sample[]={I_NeowsLament,I_HappyFlower,I_Kunai,I_WingBoots,I_PenNib,I_Sundial};

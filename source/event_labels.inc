@@ -204,7 +204,7 @@ static void event_options(void){
         ADD(O(4),high?"5":"3",O(5));break;
     case ARENA:if(roomStep==2){ADD(O(2));ADD(O(3));}else ADD(O(roomStep?1:0));break;
     case NLOTH:
-        for(int j=0;j<2;j++)ADD(O(0),tr(RELICS[run.relics[faces[j]]].name),O(1));
+        for(int j=0;j<2;j++)ADD(O(0),tr(relic_name(run.relics[faces[j]])),O(1));
         ADD(O(2));break;
     case FACE_SHOP:
         if(!roomStep){ADD(O(4));break;}
@@ -212,7 +212,7 @@ static void event_options(void){
     case GHOSTS:ADD(O(high?3:0),NUM(ghost_loss()),O(1));ADD(O(2));break;
     case VAMPIRES:
         ADD(O(0),NUM(vampire_loss()),O(1));
-        if(has_relic(&run,I_BloodVial))ADD(O(3),tr(RELICS[I_BloodVial].name),O(4));
+        if(has_relic(&run,I_BloodVial))ADD(O(3),tr(relic_name(I_BloodVial)),O(4));
         ADD(O(2));break;
     case AUGMENTER:ADD(O(0));LABEL(removable_count()<2,O(removable_count()<2?4:1));ADD(O(2));break;
     case TOME:

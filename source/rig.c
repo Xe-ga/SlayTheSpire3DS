@@ -106,8 +106,10 @@ static int skin(const Rig *r,int key,float idle,float action,float x,float y,flo
     for(unsigned i=0;i<r->spans;i++){
         Span s=order[i];
         if(!s.count||!(s.color>>24))continue;
+        if((unsigned)s.first+s.count>r->indices||s.count>MAXINDICES-count||s.count%3)return 0;
         unsigned color=(s.color&0xffffff)|((unsigned)((s.color>>24)*opacity)<<24);
         for(int k=s.first;k<s.first+s.count;k++){
+            if(indices[k]>=r->points)return 0;
             Vertex v=points[indices[k]];v.color=color;
             out[count++]=v;
         }
@@ -212,10 +214,14 @@ bool rig_layered(int id,int key,float idle,float action,float x,float y,float w,
     if((unsigned)id>=RIG_COUNT||frame<retryAt[id])return false;
     Page *p=try_page(id);
     if(!p){failures++;if(retryAt[id]<=frame)retryAt[id]=frame+60;}
-    if(!p||cursor>=CAPACITY/MAXINDICES)return false;
-    int slot=cursor++,base=slot*MAXINDICES;
+    if(!p||cursor>CAPACITY-MAXINDICES)return false;
+    int base=cursor;
     int count=skin(p->rig,key,idle,action,x,y,w,h,opacity,stream+base,id);
-    if(!count)return true;
+    if(!count)return false;
+    // The second eye references this exact slice until the frame ends.
+    // Keep each 32-byte stream aligned to 128 bytes, without reserving
+    // 3600 vertices for a mesh that only uses a few dozen.
+    cursor=(base+count+3)&~3;
     if(layer)layer(true,w,opacity);
     int page=(int)(p-pages);
     bool ok=rig_submit(page,base,count);
@@ -224,6 +230,8 @@ bool rig_layered(int id,int key,float idle,float action,float x,float y,float w,
     return ok;
 }
 bool rig_submit(int page,int base,int count){
+    if((unsigned)page>=PAGE_LIMIT||!pages[page].rig||!stream||
+       count<=0||count>MAXINDICES||base<0||base>cursor-count)return false;
     Page *p=pages+page;
     Tex3DS_SubTexture cut={1,1,0,1,1,0};
     C2D_Image image={&p->sheet,&cut};
@@ -231,9 +239,9 @@ bool rig_submit(int page,int base,int count){
     C2D_Flush();
     C3D_BufInfo saved=*C3D_GetBufInfo(),buf;
     BufInfo_Init(&buf);
-    if(BufInfo_Add(&buf,stream,sizeof(Vertex),4,0x3210)<0)return false;
+    if(BufInfo_Add(&buf,stream+base,sizeof(Vertex),4,0x3210)<0)return false;
     C3D_SetBufInfo(&buf);
-    C3D_DrawArrays(GPU_TRIANGLES,base,count);
+    C3D_DrawArrays(GPU_TRIANGLES,0,count);
     C3D_SetBufInfo(&saved);
     return true;
 }

@@ -60,7 +60,7 @@ static bool item_hint_draw(void){
     ItemHint h=pendingHints[0];
     bool relic=h.flag==HINT_RELIC;
     int id=h.id;
-    const char *name=relic?RELICS[id].name:POTIONS[id].name;
+    const char *name=relic?relic_name(id):POTIONS[id].name;
     const char *effect=relic?relic_desc(id):POTIONS[id].desc;
     const char *body=relic?
         "Реликвии разбросаны по всему Шпилю и дают уникальные бонусы в течение всей вылазки. Их можно найти в сундуках и после боёв с сильными врагами.":

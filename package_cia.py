@@ -16,7 +16,7 @@ def package(makerom, check, home=False, universal=False, classic=False, aligned=
     if home:
         variant = 'Orbit' if orbit else 'Aligned' if aligned else 'Classic' if classic else 'Universal' if universal else ''
         suffix = '-' + variant if variant else ''
-        name = Path(f'StS3D-1.0.1-HOME{suffix}.cia')
+        name = Path(f'StS3D-1.0.2-HOME{suffix}.cia')
         folder = (Path('HOME')/variant).resolve()
         if not (aligned or orbit or classic):
             print('WARNING: experimental animated banner. HOME Menu freeze reported on hardware.', file=sys.stderr)
@@ -25,18 +25,19 @@ def package(makerom, check, home=False, universal=False, classic=False, aligned=
         from HOME.verify import check_resources
         check_resources(folder,require_alignment=True)
     else:
-        name = Path('build/cia-verify.cia' if check else 'StS3D-1.0.1.cia')
+        name = Path('build/cia-verify.cia' if check else 'StS3D-1.0.2.cia')
         icon_file = stem+'.smdh'
         banner_args = []
     temp = Path('build') / (name.stem + '.tmp.cia')
     subprocess.run([makerom, '-f','cia','-target','t','-o',str(temp),
                     '-elf',stem+'.elf','-icon',icon_file,*banner_args,'-rsf','StS3D.rsf',
-                    '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','1'],check=True)
+                    '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','2'],check=True)
     data=temp.read_bytes()
     h,_,_,a,b,c,_,n=struct.unpack_from('<IHHIIIIQ',data)
     offset=sum((v+63)&~63 for v in (h,a,b,c))
-    assert struct.unpack_from('>H',data,offset-((c+63)&~63)+0x1dc)[0]==1025, 'Expected version 1.0.1'
+    assert struct.unpack_from('>H',data,offset-((c+63)&~63)+0x1dc)[0]==1026, 'Expected version 1.0.2'
     rom=data[offset:offset+n]
+    assert struct.unpack_from('<H',rom,0x20e)[0]==2
     assert rom[0x100:0x104]==b'NCCH' and len(rom)==n
     assert int.from_bytes(rom[0x118:0x120],'little')==0x000400000F53D100
     icon=Path(icon_file).read_bytes()
@@ -45,7 +46,7 @@ def package(makerom, check, home=False, universal=False, classic=False, aligned=
         from HOME.verify import check_exefs,check_launch
         check_launch(rom,check_exefs(rom,folder))
     else:
-        assert '1.0.1'.encode('utf-16le') in icon
+        assert '1.0.2'.encode('utf-16le') in icon
     for table in Path('romfs/lang').glob('*.ui'):
         assert table.read_bytes() in rom,table
     if check:

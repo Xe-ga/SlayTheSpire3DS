@@ -17,8 +17,14 @@ void box(float x,float y,float w,float h,unsigned color,float alpha);
 void sprite_fade(int id,float cx,float bottom,float w,float h,float alpha);
 #ifdef UI_TEST
 #define warm_clip(a,b,c) ((void)0)
+#ifdef GROUP_HIT_TEST
+static float testEye,testDepth;
+#define scene_depth(z) (testDepth=(z))
+#define stereo_strength() (testEye<0?-testEye:testEye)
+#else
 #define scene_depth(z) ((void)0)
 #define stereo_strength() (0.f)
+#endif
 #else
 void stereo_begin(float slider);
 float stereo_strength(void);
