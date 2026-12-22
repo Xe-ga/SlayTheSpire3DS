@@ -1,10 +1,14 @@
 # Credits and dependencies
 
-**Game** — Slay the Spire by [Mega Crit](https://www.megacrit.com/). The game credits are available in the port. Players supply their own Windows Steam installation.
+**Game** — Slay the Spire by [Mega Crit](https://www.megacrit.com/). The game credits are available in the port. Players supply their own Windows or Linux Steam installation.
 
 **3DS port** — PamfiT. Built using [devkitPro](https://devkitpro.org/), [libctru](https://github.com/devkitPro/libctru), [citro2d](https://github.com/devkitPro/citro2d), [citro3d](https://github.com/devkitPro/citro3d) and [zlib](https://zlib.net/).
 
-## Windows builder 1.0.2
+## Linux installer 1.0.3
+
+The [Linux installer](BUILDING.md#linux-installer) reads the conversion recipe, jawa and the 3DS program from the original 1.0.3 builder. It uses locally installed CPython, NumPy, Pillow, FFmpeg, makerom and bannertool. Remote installation uses [qrencode](https://fukuchi.org/works/qrencode/) for the terminal QR code and iproute2 for local address selection.
+
+## Windows builder 1.0.3
 
 | Component | Purpose |
 | --- | --- |

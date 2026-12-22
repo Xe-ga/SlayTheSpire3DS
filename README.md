@@ -9,15 +9,22 @@ An unofficial port by **PamfiT** for Old and New Nintendo 3DS and 2DS systems. P
 | Your setup | Download |
 | --- | --- |
 | Already playing 1.0.1 or 1.0.2 | [Update CIA](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.3/StS3D-1.0.3-Update.cia) · 835 KiB |
-| First installation | [Windows x64 builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.3/StS3D-Builder-1.0.3.exe) |
+| First installation on Windows | [Windows x64 builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.3/StS3D-Builder-1.0.3.exe) |
+| First installation on Linux | [Native Linux builder and QR install](BUILDING.md#linux-installer) |
 
 **Updating from 1.0.1 or 1.0.2** — Close the game, back up `sdmc:/3ds/StS3D-Polish0922/` and copy the update CIA to the SD card. In **FBI → SD** choose the file and select **Install CIA**. Keep the base game installed. Open the same HOME Menu icon and check for **1.0.3** in the main menu. No PC rebuild is required.
 
-**First installation** — Use the builder alone. The generated game already includes this update.
+**First installation** — On Windows, use the builder alone. The generated game already includes this update.
 
 The builder converts your own [Steam installation of Slay the Spire](https://store.steampowered.com/app/646570/Slay_the_Spire/) into an installable CIA on your PC. It runs offline, leaves the Steam folder unchanged and never asks for Steam credentials. The builder has English and Russian interfaces. The game offers 25 language options.
 
-## What you need
+## Install on Linux
+
+Follow the [Linux setup guide](BUILDING.md#linux-installer) in this checkout. Save the 1.0.3 builder in `~/Downloads` and run `python Builder/linux.py` from the configured environment. The installer converts your Steam files offline using the resources inside the EXE.
+
+On a trusted LAN, open **FBI → Remote Install → Scan QR Code** and scan the terminal code after verification. Keep the code and CIA private. For an offline installation, add `--no-serve` and copy the CIA to your SD card.
+
+## What you need on Windows
 
 - A Windows x64 PC with .NET Framework 4.8 and about 3 GB free for temporary files and output.
 - The standard Windows Steam version of the first Slay the Spire, including its bundled Java runtime. Version 1.0.3 checks both files against the supported build.
