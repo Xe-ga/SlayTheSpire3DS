@@ -71,7 +71,6 @@ def main():
     assert b'sdmc:/3ds/StS3D-Polish0922' in code
     rsf = Path('StS3D.rsf').read_text(encoding='utf8')
     # The update has its own remaster revision, separate from the base installer.
-    rsf = rsf.replace("RemasterVersion: 3", f"RemasterVersion: {VERSION[2]}")
     assert f'RemasterVersion: {VERSION[2]}' in rsf
     # The base game supplies RomFS and the HOME Menu banner.
     for old, new in [('Category: Application', 'Category: Patch\n  TargetCategory: Application'),

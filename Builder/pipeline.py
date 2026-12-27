@@ -84,25 +84,47 @@ def convert():
     shell('graphics')
     status(84,'audio')
     shell('audio')
-    status(91,'home')
-    banner()
-    status(95,'pack')
+    if os.environ.get("STS3D_FORMAT","cia")=="cia":
+        status(91,'home')
+        banner()
     package()
 
+def package_homebrew():
+    status(95,'homebrew')
+    dest=Path('build/result.3dsx')
+    icon=Path('HOME/Orbit/Spire.smdh')
+    subprocess.run([TOOLS/'3dsxtool.exe','homebrew.elf',dest,
+                    '--smdh='+str(icon),'--romfs=romfs'],check=True)
+    status(98,'check')
+    data=dest.read_bytes()
+    assert data[:4]==b'3DSX' and struct.unpack_from('<H',data,4)[0]>=44
+    offset,size,romfs=struct.unpack_from('<III',data,0x20)
+    assert size==0x36c0 and 44<=offset and offset+size<=romfs<len(data)
+    assert data[offset:offset+size]==icon.read_bytes()
+    assert struct.unpack_from('<I',data,romfs)[0]==0x28
+    for name in ('art.bin','rig.bin','sfx.bin'):
+        assert (Path('romfs')/name).read_bytes() in data,name
+    digest=hashlib.sha256(data).hexdigest()
+    Path('build/result.sha256').write_text(digest,encoding='ascii')
+    print('3DSX',len(data),digest,flush=True)
+
 def package():
+    if os.environ.get('STS3D_FORMAT')=='3dsx':
+        return package_homebrew()
+    status(95,'pack')
     from HOME.verify import check_launch,check_exefs
     home=Path('HOME/Orbit')
     dest=Path('build/result.cia')
     subprocess.run([TOOLS/'makerom.exe','-f','cia','-target','t','-o',dest,
         '-elf','port.elf','-icon',home/'Spire.smdh','-banner',home/'Spire.bnr','-rsf','StS3D.rsf',
-        '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','3'],check=True)
+        '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','4'],check=True)
     status(98,'check')
     data=dest.read_bytes()
     h,_,_,a,b,c,_,n=struct.unpack_from('<IHHIIIIQ',data)
     off=sum((v+63)&~63 for v in (h,a,b,c))
-    assert struct.unpack_from('>H',data,off-((c+63)&~63)+0x1dc)[0]==1027
+    assert struct.unpack_from('>H',data,off-((c+63)&~63)+0x1dc)[0]==1028
     rom=data[off:off+n]
-    assert struct.unpack_from('<H',rom,0x20e)[0]==3
+    assert struct.unpack_from('<H',rom,0x20e)[0]==4
     assert rom[0x100:0x104]==b'NCCH' and len(rom)==n
     assert int.from_bytes(rom[0x118:0x120],'little')==0x000400000F53D100
     check_launch(rom,check_exefs(rom,home))

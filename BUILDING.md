@@ -1,8 +1,6 @@
 # Developer build
 
-For a normal installation, use the [Windows builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/tag/v1.0.3) and follow the [player guide](README.md#build-and-install). This page is for people changing the 3DS code.
-
-For the unchanged base CIA workflow, use the [1.0.3 build guide and checkout](https://github.com/Xe-ga/SlayTheSpire3DS/blob/v1.0.3/BUILDING.md). For 1.0.4 use the update target below. The separate 3DSX Hermit lab uses a different save directory.
+For a normal installation, use the [Windows builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/tag/v1.0.4) and follow the [player guide](README.md#build-and-install). This page is for people changing the 3DS code.
 
 ## Prepare a local workspace
 
@@ -45,7 +43,18 @@ From PowerShell, package and validate the update with the same local tools.
 
 The 1.0.4 update is `StS3D-1.0.4-Update.cia`. The update uses the existing installation's banner and RomFS and keeps the same save directory.
 
-The 1.0.4 release ships a separate cumulative update and optional DLC. The Windows builder is still the 1.0.3 version. Keep the lab 3DSX and its ELF out of the base game packaging process.
+## Build the Windows launcher
+
+After building the update target above, build the Homebrew Launcher ELF in devkitPro MSYS2.
+
+    make RIG_LAB=1 UPDATE_ONLY=1 PORT_3DSX=1 -j4
+
+Run the following from PowerShell with 3dsxtool, arm-none-eabi-strip and Python on PATH. The repacker reads the same original 1.0.1 builder as the preparation step. It bundles two ELF targets, 3dsxtool and the converter recipe, leaving the local game files outside the executable.
+
+    ./Builder/Repack-Builder.ps1
+    ./Builder/smoke.ps1
+
+The output is StS3D-Builder-1.0.4.exe. The output filename extension selects the format for command-line builds. Both formats use the existing save folder.
 
 ## Optional developer 3DSX
 

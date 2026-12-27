@@ -60,6 +60,11 @@ ifeq ($(UPDATE_ONLY),1)
 TARGET := StS3D-Update
 BUILD := build-update
 CFLAGS += -DUPDATE_ONLY
+ifeq ($(PORT_3DSX),1)
+TARGET := StS3D-Homebrew
+BUILD := build-homebrew
+CFLAGS += -DPORT_3DSX
+endif
 endif
 ifeq ($(OPEN_TEST),1)
 TARGET := StS3D-OpenTest

@@ -1,4 +1,4 @@
-"""Produce the public, self-contained Windows front end from the prepared 1.0.3 code."""
+"""Produce the public, self-contained Windows front end from the prepared 1.0.4 code."""
 from prepare import ROOT,CODE,OUT,inputs,copy,os,sys,Path,struct,subprocess,zipfile
 sys.path.insert(0,str(ROOT))
 from runtime import build_runtime
@@ -16,7 +16,7 @@ def build():
         'bannertool https://github.com/Steveice10/bannertool\n',encoding='utf8')
     packed=OUT/'converter.zip'
     with zipfile.ZipFile(packed,'w',zipfile.ZIP_DEFLATED,compresslevel=4) as z:
-        for d in ('recipe','licenses','runtime','makerom.exe','bannertool.exe','ffmpeg.exe'):
+        for d in ('recipe','licenses','runtime','3dsxtool.exe','makerom.exe','bannertool.exe','ffmpeg.exe'):
             p=CODE/d
             for f in sorted(p.rglob('*')) if p.is_dir() else [p]:
                 if not f.is_file() or '__pycache__' in f.parts:continue
@@ -29,7 +29,7 @@ def build():
 
 def compile_shell():
     csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    result='StS3D-Builder-1.0.3.exe'
+    result='StS3D-Builder-1.0.4.exe'
     subprocess.run([csc,'/nologo','/codepage:65001','/target:winexe','/platform:x64','/optimize+',
         '/r:System.IO.Compression.dll','/out:'+str(OUT/result),'/win32icon:'+str(OUT/'App.ico'),
         '/resource:'+str(OUT/'converter.zip')+',converter',str(ROOT/'Builder/Builder.cs')],check=True)

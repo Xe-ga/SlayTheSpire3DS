@@ -45,7 +45,11 @@ def inputs():
     cg=Path('HOME/Orbit/Spire.cgfx').read_bytes()
     assert len(cg)==518912
     (recipe/'HOME/geometry').write_bytes(cg[:386688]+cg[517760:])
-    subprocess.run(['arm-none-eabi-strip','--strip-debug','StS3D-Polish0922.elf','-o',recipe/'port.elf'],check=True)
+    subprocess.run(['arm-none-eabi-strip','--strip-debug','StS3D-Update.elf','-o',recipe/'port.elf'],check=True)
+    subprocess.run(['arm-none-eabi-strip','--strip-debug','StS3D-Homebrew.elf','-o',recipe/'homebrew.elf'],check=True)
+    tool=Path(shutil.which('3dsxtool.exe')).resolve()
+    copy(tool,CODE/'3dsxtool.exe')
+    copy(tool.parents[2]/'licenses/3dstools/COPYING',CODE/'licenses/3dstools-COPYING.txt')
     copy('source/art_ids.h',recipe/'layout.h')
     first=int(Path('source/font_pages.h').read_text().split()[2])
     chars=list(map(int,Path('source/glyphs.h').read_text().split('{')[1].split('}')[0].split(',')))

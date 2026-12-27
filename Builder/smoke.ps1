@@ -2,7 +2,7 @@
 # They never launch Java or modify a Steam folder.
 $ErrorActionPreference='Stop'
 $base=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$exe=Join-Path $base 'StS3D-Builder-1.0.3.exe'
+$exe=Join-Path $base 'StS3D-Builder-1.0.4.exe'
 $assembly=[Reflection.Assembly]::LoadFrom($exe)
 $flags=[Reflection.BindingFlags]'NonPublic, Static'
 $steam=$assembly.GetType('StS3D.Steam')
@@ -18,6 +18,10 @@ try {
     [IO.File]::WriteAllText($target,'keep')
     $unique=$steam.GetMethod('Unique',$flags).Invoke($null,@($target.ToString()))
     if ($unique -ne (Join-Path $root 'StS3D (2).cia')) {throw 'duplicate output name'}
+    $hbl=Join-Path $root 'StS3D.3dsx'
+    [IO.File]::WriteAllText($hbl,'keep')
+    if($steam.GetMethod('Unique',$flags).Invoke($null,@($hbl.ToString())) -ne (Join-Path $root 'StS3D (2).3dsx')){throw 'Wrong extension on duplicate 3DSX'}
+    Remove-Item -LiteralPath $hbl
     $ctor=$builder.GetConstructors([Reflection.BindingFlags]'NonPublic,Instance')[0]
     $method=$builder.GetMethod('Run',[Reflection.BindingFlags]'NonPublic, Instance')
     foreach($case in 'missing','version','destination','cancel') {

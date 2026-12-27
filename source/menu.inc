@@ -664,6 +664,25 @@ static void title_draw(void){
         }else center(200,143,15,WHITE,"Завершённых забегов пока нет");
     }
 }
+// Reuse the existing 25 language packs, including those on older base CIAs.
+static const char *exit_destination(void){
+    const char *key="Вернуться в Homebrew Launcher?";
+#if defined(PORT_3DSX) || !defined(UPDATE_ONLY)
+    return key;
+#else
+    if(!uiLang)return "Вернуться в главное меню Nintendo 3DS?";
+    const char *line=tr(key);
+    const char *where=strstr(line,"Homebrew Launcher");
+    if(!where)return "Return to the HOME Menu?";
+    const char *tail=where+strlen("Homebrew Launcher");
+    if(!strcmp(tail,"iin?"))return "Takaisin HOME-valikkoon?";
+    if(!strcmp(tail,"'a dönülsün mü?"))return "HOME menüsüne dönülsün mü?";
+    static char text[192];
+    snprintf(text,sizeof text,"%.*sHOME Menu%s",(int)(where-line),line,tail);
+    return text;
+#endif
+}
+
 static void menu_draw(void){
     if(pauseMap){map_layer(false);return;}
     if(st==ST_TITLE&&openingFrame<INTRO_TEAM){opening_draw(false);return;}
@@ -767,10 +786,12 @@ static void menu_draw(void){
     if(overlay==CONFIRM_NEW||overlay==CONFIRM_QUIT){
         bool start=overlay==CONFIRM_NEW;
         center(160,38,21,AMBER,start?"Начать заново?":"Выйти из игры?");
-        const char*message=start?"Текущий забег и его сохранение будут заменены.":
-            st==ST_OVER||(!resume&&st==ST_TITLE)?"Вернуться в Homebrew Launcher?":
-            (st==ST_REWARD&&bossLoot)||(st==ST_TITLE&&heldRun&&heldState==ST_REWARD&&bossLoot)?"Награда босса не сохранится.":
-            "После выхода продолжить можно с последнего сохранения на карте.";
+        const char *message;
+        if(start)message="Текущий забег и его сохранение будут заменены.";
+        else if((st==ST_REWARD&&bossLoot)||(st==ST_TITLE&&heldRun&&heldState==ST_REWARD&&bossLoot))
+            message="Награда босса не сохранится.";
+        else if(st==ST_OVER||st==ST_TITLE)message=exit_destination();
+        else message="После выхода продолжить можно с последнего сохранения на карте.";
         tooltip(16,69,288,78);fit_text(message,NULL,0,34,83,(tl_box){252,56,11,16,1,3,TL_CENTER},WHITE,true);
         button(11,150,143,44,"B  Отмена",!menuSel);
         button(166,150,143,44,start?"Новый забег":"Выйти",menuSel);return;

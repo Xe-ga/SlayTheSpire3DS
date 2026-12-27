@@ -21,7 +21,7 @@ namespace StS3D {
 static class Steam {
     internal const string Jar = "desktop-1.0.jar";
     internal const string Java = @"jre\bin\java.exe";
-    internal const string FileName = "StS3D-1.0.3.cia";
+    internal const string FileName = "StS3D-1.0.4.cia";
     internal static string Folder(string value) {
         string path = Path.GetFullPath(value.Trim('"'));
         return File.Exists(path) ? Path.GetDirectoryName(path) : path;
@@ -74,9 +74,10 @@ static class Steam {
     internal static string Unique(string path) {
         if(!File.Exists(path))return path;
         string basePath=Path.Combine(Path.GetDirectoryName(path),Path.GetFileNameWithoutExtension(path));
+        string ext=Path.GetExtension(path);
         int n=2;
-        while(File.Exists(basePath+" ("+n+").cia"))n++;
-        return basePath+" ("+n+").cia";
+        while(File.Exists(basePath+" ("+n+")"+ext))n++;
+        return basePath+" ("+n+")"+ext;
     }
 }
 
@@ -143,7 +144,8 @@ sealed class Builder {
         if(!Steam.Valid(src))throw new Failed("missing");
         src=Path.GetFullPath(src);
         output=Path.GetFullPath(output);
-        if(!output.EndsWith(".cia",StringComparison.OrdinalIgnoreCase)||!Directory.Exists(Path.GetDirectoryName(output))
+        string ext=Path.GetExtension(output).ToLowerInvariant();
+        if((ext!=".cia" && ext!=".3dsx")||!Directory.Exists(Path.GetDirectoryName(output))
             || output.StartsWith(src.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase))throw new Failed("destination");
         CheckSpace(Path.GetTempPath(),2200L*1024*1024);
         CheckSpace(output,110L*1024*1024);
@@ -169,6 +171,7 @@ sealed class Builder {
             psi.RedirectStandardError=true;psi.RedirectStandardOutput=true;
             psi.StandardErrorEncoding=psi.StandardOutputEncoding=Encoding.UTF8;
             psi.EnvironmentVariables["STS3D_TOOLS"]=tools;
+            psi.EnvironmentVariables["STS3D_FORMAT"]=ext.Substring(1);
             psi.EnvironmentVariables["STS_STEAM_JAVA"]=java;
             psi.EnvironmentVariables["TEMP"]=psi.EnvironmentVariables["TMP"]=root;
             psi.EnvironmentVariables["PATH"]=tools+";"+Environment.SystemDirectory;
@@ -181,7 +184,7 @@ sealed class Builder {
                 token.ThrowIfCancellationRequested();
                 if(proc.ExitCode!=0)throw new Failed("process");
             }
-            string result=Path.Combine(app,@"build\result.cia");
+            string result=Path.Combine(app,@"build\result"+ext);
             string digest=File.ReadAllText(Path.Combine(app,@"build\result.sha256")).Trim();
             if(Hash(result)!=digest)throw new Failed("mismatch");
             progress(99,"copy");
@@ -210,7 +213,7 @@ static class Words {
         case "version":return T("Архив игры отличается от поддерживаемой версии. В Steam выберите обычную ветку и проверьте целостность файлов. Сохраните моды отдельно.","Unsupported game archive. Use the standard Windows Steam branch and verify game files after backing up any mods.");
         case "java":return T("Версия Java в папке игры отличается. Проверьте файлы игры в Steam.","The bundled Java runtime differs. Verify game files in Steam.");
         case "destination":return T("Выберите доступную папку вне каталога игры.","Choose a writable folder outside the game installation.");
-        case "space":return T("Нужно 2,2 ГБ свободного места для сборки и 110 МБ для CIA.","Free 2.2 GB of temporary space and 110 MB for the CIA.");
+        case "space":return T("Нужно 2,2 ГБ свободного места для сборки и 110 МБ для результата.","Free 2.2 GB of temporary space and 110 MB for the output.");
         case "verify":return T("Проверяем файлы Steam","Checking Steam files");
         case "tools":return T("Подготавливаем инструменты","Preparing tools");
         case "unpack":return T("Читаем ресурсы игры","Reading game resources");
@@ -221,6 +224,7 @@ static class Words {
         case "assets":return T("Упаковываем текстуры","Packing textures");
         case "audio":return T("Конвертируем музыку и звуки","Converting music and sound");
         case "home":return T("Создаём баннер HOME Menu","Creating the HOME Menu banner");
+        case "homebrew":return T("Собираем 3DSX","Building 3DSX");
         case "pack":return T("Собираем CIA","Building CIA");
         case "check":return T("Проверяем готовый файл","Verifying the result");
         case "copy":return T("Сохраняем файл","Saving the file");
@@ -257,7 +261,15 @@ sealed class MainWindow : Form {
     Color soft=Color.FromArgb(172,194,203),gold=Color.FromArgb(255,201,106),cyan=Color.FromArgb(123,225,201);
     Label title,sub,steamLabel,outputLabel,status,info,percent,elapsed;
     TextBox game,target;
-    ActionButton browse,output,go,lang,details;
+    ActionButton browse,output,go,lang,details,cia,hbl;
+    bool homebrew;
+    string FormatName { get { return homebrew?"3DSX":"CIA"; } }
+    void ChangeFormat(bool useHbl){
+        if(busy||useHbl==homebrew)return;
+        homebrew=useHbl;
+        target.Text=Steam.Unique(Path.ChangeExtension(target.Text,homebrew?".3dsx":".cia"));
+        ResetForm();
+    }
     Meter bar=new Meter();
     bool busy,success,closeAfter;
     CancellationTokenSource cancel;
@@ -279,10 +291,10 @@ sealed class MainWindow : Form {
         b.Click+=f;Controls.Add(b);return b;
     }
     internal MainWindow(){
-        Text="StS3D Builder  ·  1.0.3";
+        Text="StS3D Builder  ·  1.0.4";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
-        ClientSize=new Size(654,478);StartPosition=FormStartPosition.CenterScreen;
+        ClientSize=new Size(654,532);StartPosition=FormStartPosition.CenterScreen;
         BackColor=Color.FromArgb(16,27,38);DoubleBuffered=true;
         title=Caption(28,19,510,42,20,gold,true);title.Text="Slay the Spire    /    3DS";
         sub=Caption(30,63,550,24,10,soft);
@@ -291,16 +303,20 @@ sealed class MainWindow : Form {
         game=Field(139);
         browse=Btn(504,139,118,40,ChooseSource);
         outputLabel=Caption(29,194,570,24,10,Color.White,true);
-        target=Field(224);
-        output=Btn(504,224,118,40,ChooseDest);
-        status=Caption(29,285,513,27,11,cyan,true);
-        percent=Caption(546,284,78,28,11,Color.White,true);
+        cia=Btn(32,224,284,40,(s,e)=>ChangeFormat(false));
+        hbl=Btn(326,224,296,40,(s,e)=>ChangeFormat(true));
+        cia.Text="CIA    /    HOME Menu";
+        hbl.Text="3DSX    /    Homebrew Launcher";
+        target=Field(278);
+        output=Btn(504,278,118,40,ChooseDest);
+        status=Caption(29,339,513,27,11,cyan,true);
+        percent=Caption(546,338,78,28,11,Color.White,true);
         percent.TextAlign=ContentAlignment.MiddleRight;
-        bar.Bounds=new Rectangle(32,320,590,6);Controls.Add(bar);
-        info=Caption(30,333,594,45,10,soft);
-        elapsed=Caption(30,393,224,51,10,soft);
-        details=Btn(32,400,170,42,Details);
-        go=Btn(355,392,267,56,ClickMain);
+        bar.Bounds=new Rectangle(32,374,590,6);Controls.Add(bar);
+        info=Caption(30,387,594,45,10,soft);
+        elapsed=Caption(30,447,224,51,10,soft);
+        details=Btn(32,454,170,42,Details);
+        go=Btn(355,446,267,56,ClickMain);
         go.Font=new Font("Segoe UI",12,FontStyle.Bold);
         AcceptButton=go;
         game.Text=Steam.Find();
@@ -320,22 +336,29 @@ sealed class MainWindow : Form {
     }
     void RefreshText(){
         bool ok=Steam.Valid(game.Text);
-        sub.Text=T("Сборка CIA из вашей Steam-версии   ·   Old и New 3DS","Build a CIA from your Steam copy   ·   Old and New 3DS");
+        sub.Text=T("Сборка из вашей Steam-версии   ·   Old и New 3DS","Build from your Steam copy   ·   Old and New 3DS");
         lang.Text=T("EN","RU");
         game.AccessibleName=steamLabel.Text=T("1    Игра в Steam","1    Steam installation");
-        target.AccessibleName=outputLabel.Text=T("2    Готовый файл CIA","2    Output CIA");
+        target.AccessibleName=outputLabel.Text=T("2    Формат и место сохранения","2    Format and output file");
+        cia.Enabled=hbl.Enabled=!busy;
+        cia.BackColor=homebrew?Color.FromArgb(45,63,78):cyan;
+        hbl.BackColor=homebrew?cyan:Color.FromArgb(45,63,78);
+        cia.ForeColor=homebrew?Color.White:BackColor;
+        hbl.ForeColor=homebrew?BackColor:Color.White;
         browse.Text=T("Выбрать","Browse");
         output.Text=T("Изменить","Change");
         browse.Enabled=output.Enabled=!busy;
         bool error=!busy && !success && report.Length>0;
         status.ForeColor=error||!ok?gold:cyan;
-        status.Text=error?T("Не удалось собрать CIA","Build incomplete"):code!=""?Words.Message(code):ok?T("Игра найдена","Game found"):T("Укажите папку игры","Locate the game");
+        status.Text=error?T("Не удалось собрать "+FormatName,"Build incomplete"):code!=""?Words.Message(code):ok?T("Игра найдена","Game found"):T("Укажите папку игры","Locate the game");
         info.Text=error?Words.Message(code):busy?T("Это займёт несколько минут. Можно свернуть окно.","This takes a few minutes. You can minimize this window."):
+            success&&homebrew?T("Скопируйте файл .3dsx в папку /3ds/ на SD-карте и запустите через Homebrew Launcher.","Copy the .3dsx file to /3ds/ on your SD card and launch it from the Homebrew Launcher."):
             success?T("Скопируйте CIA на SD-карту и установите через FBI на вашей 3DS с CFW.","Copy the CIA to your SD card and install it with FBI on your 3DS with CFW."):
             !ok?T("В Steam откройте «Управление» → «Просмотреть локальные файлы». Перетащите сюда папку игры или desktop-1.0.jar.","In Steam go to Manage → Browse local files. Drop the game folder or desktop-1.0.jar here."):
-            T("Сборка выполняется на компьютере. Игровые файлы и сохранения Steam останутся без изменений.","Everything runs locally. Your Steam files and saves stay unchanged.");
+            homebrew?T("Для Homebrew Launcher. Готовый файл .3dsx нужно скопировать в папку /3ds/ на SD-карте.","For the Homebrew Launcher. Copy the finished .3dsx file to /3ds/ on the SD card."):
+            T("Для меню HOME. Готовый файл CIA нужно установить через FBI на консоли с CFW.","For the HOME Menu. Install the finished CIA with FBI on a console with CFW.");
         details.Text=T("Подробности","Details");details.Visible=error;elapsed.Visible=!error;
-        go.Text=busy?T("Отменить","Cancel"):success?T("Показать в папке","Show in folder"):!ok?T("Найти игру","Locate game"):T("Собрать CIA","Build CIA");
+        go.Text=busy?T("Отменить","Cancel"):success?T("Показать в папке","Show in folder"):!ok?T("Найти игру","Locate game"):T("Собрать ","Build ")+FormatName;
         go.BackColor=busy?Color.FromArgb(52,70,83):success?cyan:gold;
         go.ForeColor=busy?Color.White:BackColor;
         go.Enabled=!busy||!cancel.IsCancellationRequested;
@@ -364,10 +387,11 @@ sealed class MainWindow : Form {
     }
     void ChooseDest(object sender,EventArgs e) {
         using(var d=new SaveFileDialog()){
-            d.Title=T("Куда сохранить CIA","Save CIA to");
-            d.Filter="Nintendo 3DS|*.cia";d.DefaultExt="cia";d.OverwritePrompt=false;
+            d.Title=T("Куда сохранить ","Save ")+FormatName;
+            d.DefaultExt=homebrew?"3dsx":"cia";
+            d.Filter=FormatName+"|*."+d.DefaultExt;d.OverwritePrompt=false;
             d.InitialDirectory=Path.GetDirectoryName(target.Text);d.FileName=Path.GetFileName(target.Text);d.RestoreDirectory=true;
-            if(d.ShowDialog(this)==DialogResult.OK){target.Text=Steam.Unique(d.FileName);ResetForm();}
+            if(d.ShowDialog(this)==DialogResult.OK){target.Text=Steam.Unique(Path.ChangeExtension(d.FileName,d.DefaultExt));ResetForm();}
         }
     }
     void Details(object sender,EventArgs e){

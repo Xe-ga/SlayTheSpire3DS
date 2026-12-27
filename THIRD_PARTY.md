@@ -17,3 +17,5 @@
 The builder embeds component notices under `tools/licenses/`. After [developer setup](BUILDING.md), these are available locally in `build/bootstrap/tools/licenses/`. Each component retains its own terms.
 
 For a concern about a particular file or release, use the [rights-holder form](https://github.com/Xe-ga/SlayTheSpire3DS/issues/new?template=rights.yml). Please use public links and omit personal information.
+
+The 1.0.4 Windows builder includes 3dsxtool from [devkitPro 3dstools 1.3.1](https://github.com/devkitPro/3dstools/tree/v1.3.1). Its license is bundled in the converter under tools/licenses/3dstools-COPYING.txt.
