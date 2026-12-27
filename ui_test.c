@@ -61,14 +61,31 @@ static void screen(void){art(-2,0,0,0,0);}
 #ifdef GROUP_HIT_TEST
 #include "group_encounters.inc"
 #endif
+#ifdef SLOT5_TEST
+static void s5_setup(int card){
+    start_battle(ROOM_NORMAL);intro=0;
+    bt.paced=false;bt.eN=3;
+    for(int j=0;j<3;j++){
+        init_enemy(&bt,bt.e+j,0,0);
+        bt.e[j].f.hp=bt.e[j].f.maxhp=80;
+    }
+    bt.handN=3;bt.hand[0]=H_Strike_Hermit;bt.hand[1]=card;bt.hand[2]=H_Defend_Hermit;
+    bt.energy=10;bt.p.block=0;bt.drawN=4;bt.discN=0;
+    for(int j=0;j<4;j++)DRAW_OF(&bt)[j]=H_Quickdraw;
+}
+#endif
 int test(void){
+#ifdef SLOT5_TEST
+    #include "slot5/tests.inc"
+    return 0;
+#endif
 #ifdef GROUP_HIT_TEST
     #include "group_hit_checks.inc"
     return 0;
 #endif
 #ifdef DIM_SCENES
     run_new(&run);run.seed=17;run.floor=4;tick=109;
-    for(int i=I_DimensionalCoin;i<I_END;i++){take_relic(&run,i);discover(journal.seenRelics,i);}
+    for(int i=I_DimensionalCoin;i<I_OldLocket;i++){take_relic(&run,i);discover(journal.seenRelics,i);}
     begin_shop();saved=true;coinBalance=14;coinFailed=false;pointTick=0;
     for(int j=0;j<3;j++){
         coinFocus=j>0;coinConfirm=j==2;
@@ -356,10 +373,10 @@ int test(void){
         CHECK(page==STORE&&shop&&merchant.stock[9].sold&&run.gold==2000-150*(j+1));
     }
     CHECK(run.bottled[0]==1);
-    reward_update(KEY_B,p);CHECK(st==ST_MERCHANT);
+    reward_update(KEY_B,p);CHECK(st==ST_MAP&&unclaimed&&pendingRewards.tag==STORE_TAG);
     int oldgold=run.gold;
-    merchant_update(KEY_A,p);CHECK(st==ST_REWARD&&merchant.stock[9].sold&&run.gold==oldgold);
-    reward_update(KEY_B,p);merchant_update(KEY_B,p);merchant_update(KEY_A,p);CHECK(st==ST_MAP);
+    map_update(KEY_B,p);CHECK(st==ST_REWARD&&merchant.stock[9].sold&&run.gold==oldgold);
+    reward_update(KEY_B,p);CHECK(st==ST_MAP);
     run.potions[0]=P_FruitJuice;map_update(KEY_X,p);CHECK(mode==2);
     map_update(KEY_A,p);CHECK(!run.potions[0]&&run.maxhp==85);map_update(KEY_B,p);
     run_new(&run);run.floor=16;begin_loot(ROOM_BOSS);reward_update(KEY_B,p);
@@ -367,7 +384,7 @@ int test(void){
     for(int j=0;j<3;j++)browser_update(KEY_A,p);
     CHECK(run.act==2&&st==ST_MAP&&!deckOpen&&LEVEL(run.deck[0])&&LEVEL(run.deck[1])&&LEVEL(run.deck[2]));
     #undef SHOW_REWARD
-    run.floor=16;begin_loot(ROOM_BOSS);reward_update(KEY_B,p);reward_update(KEY_B,p);
+    run.floor=16;begin_loot(ROOM_BOSS);reward_update(KEY_B,p);reward_update(KEY_B,p);CHECK(skipBoss);reward_update(KEY_A,p);
     CHECK(run.act==3&&st==ST_MAP&&!run.floor&&run.boss>=TIME_EATER&&run.boss<=DONU);
     run.floor=16;start_battle(ROOM_BOSS);intro=0;
     for(int i=0;i<bt.eN;i++)bt.e[i].alive=false;
@@ -402,7 +419,7 @@ int test(void){
     menu_update(KEY_DLEFT,p);menu_update(KEY_B,p);CHECK(overlay==PAUSED&&tempo==1);
     menu_update(KEY_START,p);CHECK(!overlay&&fxTime==frozen&&st==ST_BATTLE);
     run_new(&run);run.hp=12;run.gold=332;run.potions[0]=P_EnergyPotion;run.floor=16;
-    begin_loot(ROOM_BOSS);reward_update(KEY_B,p);reward_update(KEY_B,p);
+    begin_loot(ROOM_BOSS);reward_update(KEY_B,p);reward_update(KEY_B,p);CHECK(skipBoss);reward_update(KEY_A,p);
     CHECK(run.act==2&&run.hp==run.maxhp&&run.gold==332&&run.potions[0]==P_EnergyPotion);
     CHECK(st==ST_MAP&&run.floor==0&&run.boss>=CHAMP&&run.boss<=COLLECTOR);
     run.floor=5;run.normal[0]=10;run.hp=55;start_battle(ROOM_NORMAL);intro=0;bt.p.block=8;bt.p.str=2;
@@ -867,7 +884,31 @@ int test(void){
     CHECK(shown_gold()==run.gold&&!arriving(GAIN_ITEM,run.relicN-1)&&!arriving(GAIN_BOTTLE,0));
     gain_before(&inv);run.gold-=12;*potion_slot(0)=0;gain_after(&inv,st);
     for(int j=0;j<16;j++)CHECK(!gains[j].kind);
-    // Confirm only when at least one hand card is legal.
+    // At zero energy X cards should neither dim End Turn nor cause a prompt.
+    // Test both inputs with a mixture of X and unaffordable fixed costs.
+    for(int tap=0;tap<2;tap++){
+        run_new(&run);start_battle(ROOM_NORMAL);intro=mode=sel=0;swapXY=false;
+        bt.energy=0;bt.handN=3;
+        bt.hand[0]=C_WHIRLWIND;bt.hand[1]=upgraded(G_SKEWER);bt.hand[2]=C_BASH;
+        CHECK(first_playable(&bt)<0);
+        bt.energy=1;
+        CHECK(first_playable(&bt)==0);
+        battle_update(KEY_X,p);CHECK(endWarning&&!enemyPhase);
+        battle_update(KEY_B,p);CHECK(!endWarning&&!enemyPhase);
+        bt.energy=0;bt.hand[2]=C_ANGER;
+        CHECK(first_playable(&bt)==2);
+        bt.hand[2]=C_DEFEND|FREE_TURN;CHECK(first_playable(&bt)==2);
+        bt.hand[2]=upgraded(W_COLLECT);
+        CHECK(first_playable(&bt)<0);
+        battle_update(tap?KEY_TOUCH:KEY_X,(touchPosition){260,218});
+        CHECK(!endWarning&&enemyPhase);
+    }
+    // Chemical X still contributes to an explicitly played X card.
+    run_new(&run);take_relic(&run,I_ChemicalX);start_battle(ROOM_NORMAL);intro=0;
+    bt.energy=0;bt.handN=1;bt.hand[0]=D_REINFORCED_BODY;
+    CHECK(first_playable(&bt)<0);
+    CHECK(play_card(&bt,0,0)&&bt.p.block==2*card_def(D_REINFORCED_BODY)->block);
+    // Confirm only when at least one non-X card is legal at zero energy.
     run_new(&run);start_battle(ROOM_NORMAL);intro=0;mode=0;sel=0;swapXY=false;
     bt.energy=1;bt.handN=2;bt.hand[0]=C_BASH;bt.hand[1]=C_WOUND;
     CHECK(first_playable(&bt)<0);

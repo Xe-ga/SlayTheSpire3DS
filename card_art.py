@@ -27,21 +27,26 @@ def compose_portrait(path,typ,name):
     source=(1/scale,0,cx-169/scale,0,1/scale,cy-mid/scale)
     return im.transform((338,451),Image.Transform.AFFINE,source,Image.Resampling.BICUBIC)
 
-def card_art(meta,color='red',plus=False,blank=False,*,portrait_only=False):
+def card_art(meta,color='red',plus=False,blank=False,*,portrait_only=False,custom=None):
     name=meta['asset']
     status=meta['type']=='STATUS'
     typ='skill' if status else meta['type'].lower()
     if status:color='gray'
     tier=meta['rarity'].lower()
     if tier not in ('rare','uncommon'):tier='common'
-    card=trim(card_layer('bg_'+typ+'_'+color)).resize((308,428),Image.Resampling.LANCZOS)
+    card=trim(custom[0] if custom else card_layer('bg_'+typ+'_'+color)).resize((308,428),Image.Resampling.LANCZOS)
     card=ImageOps.expand(card,(15,17,15,6))
     path=('images/1024Portraits/curse/'+name+'.png' if name in ('injury','regret','decay','writhe','doubt','shame','parasite','pain','clumsy','normality','necronomicurse','ascenders_bane','curse_of_the_bell','pride') else 'images/1024Portraits/status/'+name+'.png' if status else 'images/1024Portraits/'+('colorless' if color=='gray' else color)+'/'+typ+'/'+name+'.png')
     geom={'attack':[(35,94),(302,94),(302,363),(169,421),(35,363)],'skill':[(35,96),(302,96),(302,412),(35,412)]}
     mask=Image.new('L',card.size)
     if typ=='power': ImageDraw.Draw(mask).ellipse((34,87,304,420),255)
     else: ImageDraw.Draw(mask).polygon(geom[typ],255)
-    card.paste(compose_portrait(path,typ,name),mask=mask)
+    if custom:
+        im=custom[1]
+        scale=max(271/im.width,343/im.height)
+        portrait=im.transform((338,451),Image.Transform.AFFINE,(1/scale,0,im.width/2-169/scale,0,1/scale,im.height/2-254/scale),Image.Resampling.BICUBIC)
+    else:portrait=compose_portrait(path,typ,name)
+    card.paste(portrait,mask=mask)
     # Trace the portrait mask to keep each silhouette without the desktop type tab.
     rim={'common':('#675e60','#d3cdcd'),'uncommon':('#367686','#88ecf3'),'rare':('#ad621a','#ffe38b')}[tier]
     pen=ImageDraw.Draw(card)
@@ -51,7 +56,17 @@ def card_art(meta,color='red',plus=False,blank=False,*,portrait_only=False):
     if portrait_only:
         # HOME has no hand UI. Centre the framed art before adding the title and cost layers.
         return card.crop((19,60,319,447))
-    label=' '.join(meta['name'].split()).rstrip('+')+('+' if plus else '')
+    if custom and blank:return card
+    label_layer(card,meta['name'],tier,plus,blank)
+    d=ImageDraw.Draw(card)
+    orb=trim(card_layer('card_'+('colorless' if color=='gray' else color)+'_orb'))
+    card.alpha_composite(orb.resize((73,73),Image.Resampling.LANCZOS),(0,0))
+    d.text((36,35),{-1:'X',-2:'–'}.get(meta['cost'],str(meta['cost'])),font=font(54),anchor='mm',fill='#fff8d8',stroke_width=5,stroke_fill='#371d20')
+    return card
+
+
+def label_layer(card,name,tier,plus=False,blank=False):
+    label=' '.join(name.split()).rstrip('+')+('+' if plus else '')
     lines=[label]
     if ' ' in label and font(46).getlength(label)>223:
         ff=font(37)
@@ -88,8 +103,4 @@ def card_art(meta,color='red',plus=False,blank=False,*,portrait_only=False):
     if blank:title=Image.new('L',card.size)
     card.paste('#20161d',(0,0,*card.size),title.filter(ImageFilter.MaxFilter(7)))
     card.paste('#a3ff57' if plus else '#fff9e7',(0,0,*card.size),title)
-    d=ImageDraw.Draw(card)
-    orb=trim(card_layer('card_'+('colorless' if color=='gray' else color)+'_orb'))
-    card.alpha_composite(orb.resize((73,73),Image.Resampling.LANCZOS),(0,0))
-    d.text((36,35),{-1:'X',-2:'–'}.get(meta['cost'],str(meta['cost'])),font=font(54),anchor='mm',fill='#fff8d8',stroke_width=5,stroke_fill='#371d20')
     return card

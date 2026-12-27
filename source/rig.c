@@ -134,6 +134,11 @@ static unsigned frame,failures,retryAt[RIG_COUNT];
 unsigned rig_failures(void){return failures;}
 static int cursor;
 static Record table[RIG_COUNT][2];
+static FILE *hermitFile;
+bool rig_hermit(FILE *f){
+    if(fread(table[RIG_HERMIT],sizeof(Record),2,f)!=2)return false;
+    hermitFile=f;return true;
+}
 static void release(Page *p){
     if(p->rig){C3D_TexDelete(&p->sheet);free(p->rig);p->rig=NULL;}
 }
@@ -157,11 +162,11 @@ void rig_free(void){
     if(file)fclose(file);
     stream=NULL;file=NULL;
 }
-static bool inflate_record(Record rec,void *dst){
+static bool inflate_record(FILE *input,Record rec,void *dst){
     static unsigned char buffer[524288];
     uLongf bytes=rec.bytes;
-    return rec.packed<=sizeof buffer&&!fseek(file,rec.pos,SEEK_SET)&&
-        fread(buffer,1,rec.packed,file)==rec.packed&&
+    return rec.packed<=sizeof buffer&&!fseek(input,rec.pos,SEEK_SET)&&
+        fread(buffer,1,rec.packed,input)==rec.packed&&
         uncompress(dst,&bytes,buffer,rec.packed)==Z_OK&&bytes==rec.bytes;
 }
 static Page *try_page(unsigned id){
@@ -170,8 +175,8 @@ static Page *try_page(unsigned id){
         unsigned head[2];
         file=fopen("romfs:/rig.bin","rb");
         if(!file)return NULL;
-        if(fread(head,1,8,file)!=8||memcmp(head,"RIG3",4)||head[1]!=RIG_COUNT||
-           fread(table,1,sizeof table,file)!=sizeof table){fclose(file);file=NULL;return NULL;}
+        if(fread(head,1,8,file)!=8||memcmp(head,"RIG3",4)||head[1]!=RIG_HERMIT||
+           fread(table,sizeof table[0],RIG_HERMIT,file)!=RIG_HERMIT){fclose(file);file=NULL;return NULL;}
     }
     if(!stream&&!(stream=linearAlloc(sizeof(Vertex)*CAPACITY)))return NULL;
     Page *p=NULL,*freePage=NULL;int n=0;
@@ -185,11 +190,13 @@ static Page *try_page(unsigned id){
     if(n<CACHE_TARGET||!p)p=freePage;
     if(!p){retryAt[id]=frame+3;return NULL;}
     release(p);
+    FILE *input=id==RIG_HERMIT?hermitFile:file;
+    if(!input)return NULL;
     Record *rec=table[id];
     if(rec->bytes<sizeof(Rig)||rec->bytes>1048576)return NULL;
     Rig *r=malloc(rec->bytes);
     if(!r)return NULL;
-    if(!inflate_record(rec[0],r)||r->bones>MAXBONES||r->points>MAXPOINTS||
+    if(!inflate_record(input,rec[0],r)||r->bones>MAXBONES||r->points>MAXPOINTS||
        r->weights>MAXWEIGHTS||r->indices>MAXINDICES||r->width>512||r->height>512||
        rec[1].bytes!=r->width*r->height*4){
         free(r);return NULL;
@@ -200,7 +207,7 @@ static Page *try_page(unsigned id){
         if(!images_evict_idle()){free(r);return NULL;}
     }
     p->rig=r;p->last=frame;p->id=id;
-    if(!inflate_record(rec[1],p->sheet.data)){release(p);return NULL;}
+    if(!inflate_record(input,rec[1],p->sheet.data)){release(p);return NULL;}
     C3D_TexFlush(&p->sheet);
     C3D_TexSetFilter(&p->sheet,GPU_LINEAR,GPU_LINEAR);
     C3D_TexSetWrap(&p->sheet,GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);

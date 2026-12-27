@@ -11,6 +11,7 @@ static unsigned ui_word(unsigned offset){
 }
 static bool load_strings(int code){
     if((unsigned)code>=LANG_COUNT)return false;
+    slot5_language(code!=0);
     if(code==loadedLang)return !code||stringCount>0;
     loadedLang=code;stringCount=0;
     if(!code)return true;
@@ -31,7 +32,7 @@ static bool load_strings(int code){
 }
 static const char *tr(const char*s){
     if(!uiLang||!s||!*s)return s;
-    if(loadedLang!=uiLang&&!load_strings(uiLang)){uiLang=0;return s;}
+    if(loadedLang!=uiLang&&!load_strings(uiLang)){uiLang=0;slot5_language(false);return s;}
     uint32_t h=2166136261u;
     for(const unsigned char *p=(const unsigned char*)s;*p;p++)h=(h^*p)*16777619u;
     unsigned lo=0,hi=stringCount;

@@ -1,6 +1,8 @@
 # Developer build
 
-For a normal installation, use the [Windows builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/latest) and follow the [player guide](README.md#build-and-install). This page is for people changing the 3DS code.
+For a normal installation, use the [Windows builder](https://github.com/Xe-ga/SlayTheSpire3DS/releases/tag/v1.0.3) and follow the [player guide](README.md#build-and-install). This page is for people changing the 3DS code.
+
+For the unchanged base CIA workflow, use the [1.0.3 build guide and checkout](https://github.com/Xe-ga/SlayTheSpire3DS/blob/v1.0.3/BUILDING.md). For 1.0.4 use the update target below. The separate 3DSX Hermit lab uses a different save directory.
 
 ## Prepare a local workspace
 
@@ -19,25 +21,17 @@ This one-time step keeps the local Steam archive, extracted converter and tempor
 
 The optional `-HeadersOnly` flag prepares just the C text tables for code checks. The script requires a clean staging directory on each run. Move an old `build/bootstrap/` aside before retrying. Keep game data and build outputs out of commits and reports.
 
-## Compile and package
+## Update and optional DLC
 
-Run the following in the devkitPro MSYS2 shell at the checkout root.
+In addition to the base text headers, this target needs locally generated Hermit definitions. In PowerShell set $env:DOWNFALL to the folder containing package/EvilWithin-modded.jar. From the checkout root, run the following with Python and Pillow installed.
 
-```sh
-make RIG_LAB=1 -j4
-```
+    python slot5/pack.py
 
-The release configuration uses the internal target name `StS3D-Polish0922`. It outputs an ELF and a 3DSX. In PowerShell, package the newly compiled ELF using the local converter tools.
+This writes the local definitions under build/ and the DLC data in slot5/hermit.pack. Keep these generated files out of Git. To package the optional DLC separately, run the following after preparing makerom or set the MAKEROM environment variable to its location.
 
-```powershell
-.\build\bootstrap\tools\runtime\python.exe -I -X utf8 -B -u package_cia.py --orbit --makerom build/bootstrap/tools/makerom.exe
-```
+    python slot5/package_dlc.py
 
-The result is `StS3D-1.0.3-HOME-Orbit.cia`. The packager checks the animated banner, icon and launch settings. To test another C change, repeat only compilation and packaging. This route uses the 1.0.1 resource layout. Changes to texture indices or resource formats also require updating the conversion recipe.
-
-## Update and Windows builder
-
-The preparation step also generates `build/relic_lore.h` from the owner's local translations. Keep this generated header out of Git. To build the update for users with 1.0.1 or 1.0.2 installed, compile the separate ELF in MSYS2.
+The preparation step also generates `build/relic_lore.h` from the owner's local translations. Keep this generated header out of Git. To build the update for existing installations (upgrade tested from 1.0.3 in Azahar), compile the separate ELF in MSYS2.
 
 ```sh
 make RIG_LAB=1 UPDATE_ONLY=1 -j4
@@ -49,9 +43,17 @@ From PowerShell, package and validate the update with the same local tools.
 .\build\bootstrap\tools\runtime\python.exe -I -X utf8 -B package_update.py
 ```
 
-The output is `StS3D-1.0.3-Update.cia`. The update uses the existing installation's banner and RomFS and keeps the same save directory.
+The 1.0.4 update is `StS3D-1.0.4-Update.cia`. The update uses the existing installation's banner and RomFS and keeps the same save directory.
 
-For a Windows distribution with this unchanged resource layout, run `.\Builder\Repack-Builder.ps1` after compiling the **full** release ELF. This needs Python on PATH, `arm-none-eabi-strip`, the .NET Framework x64 compiler and the verified 1.0.1 builder. It reuses the original conversion recipe and replaces just its ARM executable, packaging script and title settings. Test with `.\Builder\smoke.ps1` and run the resulting builder against a supported Steam installation.
+The 1.0.4 release ships a separate cumulative update and optional DLC. The Windows builder is still the 1.0.3 version. Keep the lab 3DSX and its ELF out of the base game packaging process.
+
+## Optional developer 3DSX
+
+After preparing the local game assets and Hermit definitions, run the following from devkitPro MSYS2 at the checkout root.
+
+    make RIG_LAB=1 -j4
+
+This produces StS3D-Hermit.3dsx. The developer profile uses its own SD folder. See [the lab guide](slot5/README_RU.md).
 
 ## Source layout and checks
 

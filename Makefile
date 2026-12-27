@@ -53,7 +53,7 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 CFLAGS	+=	$(INCLUDE) -D__3DS__
 
 ifeq ($(RIG_LAB),1)
-TARGET := StS3D-Polish0922
+TARGET := StS3D-Hermit
 BUILD := build-polish0922
 CFLAGS += -DRIG_LAB
 ifeq ($(UPDATE_ONLY),1)
@@ -70,6 +70,9 @@ ifeq ($(STEREO_CHECK),1)
 TARGET := StS3D-Depth30
 BUILD := build-depth30
 CFLAGS += -DSTEREO_CHECK
+ifeq ($(SLOT5_PROBE),1)
+CFLAGS += -DSLOT5_PROBE
+endif
 endif
 ifeq ($(RUN_CHECK),1)
 TARGET := StS3D-RunCheck
@@ -301,8 +304,8 @@ export APP_AUTHOR := Unofficial homebrew
 
 
 ifeq ($(RIG_LAB),1)
-export APP_TITLE := StS 3DS - 1.0.3
-export APP_DESCRIPTION := Standard profile
+export APP_TITLE := StS 3DS - The Hermit
+export APP_DESCRIPTION := Downfall / Optional Hermit pack / Isolated saves
 ifeq ($(OPEN_TEST),1)
 export APP_TITLE := StS 3DS - Open Test 1.0.3
 export APP_DESCRIPTION := All content unlocked / Separate test profile

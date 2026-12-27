@@ -17,10 +17,12 @@
 #define RUN_DIR "sdmc:/3ds/StS3D-Perf29b"
 #elif defined(RUN_CHECK)
 #define RUN_DIR "sdmc:/3ds/StS3D-RunCheck"
-#elif defined(RIG_LAB)
+#elif defined(UPDATE_ONLY)
 #define RUN_DIR "sdmc:/3ds/StS3D-Polish0922"
+#elif defined(RIG_LAB)
+#define RUN_DIR "sdmc:/3ds/StS3D-Hermit"
 #else
-#define RUN_DIR "sdmc:/3ds/SlayTheSpire3DS"
+#define RUN_DIR "sdmc:/3ds/StS3D-Hermit"
 #endif
 #define SAVE RUN_DIR "/run.dat"
 static unsigned checksum(const Run *r,size_t len) {
@@ -29,6 +31,8 @@ static unsigned checksum(const Run *r,size_t len) {
     return h;
 }
 static bool validate_run(Run *r,size_t len){
+    if(slot5_run(r)&&(r->draftTurn||r->silent||r->variant==1||r->modifiers||r->hWeapon>999||r->hUnlock>5))return false;
+    if(!r->draftTurn&&r->addon&&!slot5_run(r))return false;
     if((unsigned)r->act>4||r->resumeLane>7||(r->secondBoss&&r->resumeLane))return false;
     if((r->modifiers&~VALID_RULES)||(!r->variant&&r->modifiers)||
        (r->challengeDay&&(r->variant!=1||(r->modifiers!=daily_mask(start_seed(r))&&r->modifiers!=previous_mask(start_seed(r),2)&&r->modifiers!=previous_mask(start_seed(r),3)))))return false;
@@ -52,10 +56,10 @@ static bool validate_run(Run *r,size_t len){
     if(r->deckN<1 ||
        r->floor<0 || (!atHeart&&r->floor>=((r->route&0x80000000u)?(r->secondBoss?17:16):15)) || r->relicN<1 || r->relicN>MAX_RELICS || (unsigned)r->purges>999 ||
        r->hp<=0 || r->hp>r->maxhp)return false;
-    for(int i=0;i<r->deckN;i++)if((unsigned)DECK_OF(r)[i]>131071||(BASE(DECK_OF(r)[i])>=CARD_COUNT&&BASE(DECK_OF(r)[i])<C_APOTHEOSIS)||BASE(DECK_OF(r)[i])==G_SHIV||(BASE(DECK_OF(r)[i])>=W_BETA&&BASE(DECK_OF(r)[i])<K_CURSE_OF_THE_BELL)||BASE(DECK_OF(r)[i])>=CARD_TOTAL||(LEVEL(DECK_OF(r)[i])>1&&BASE(DECK_OF(r)[i])!=C_SEARING_BLOW))return false;
-    for(int i=0;i<r->relicN;i++)if((unsigned)r->relics[i]>=RELIC_COUNT)return false;
+    for(int i=0;i<r->deckN;i++)if((slot5_card(DECK_OF(r)[i])&&!slot5_run(r))||(unsigned)DECK_OF(r)[i]>131071||(BASE(DECK_OF(r)[i])>=CARD_COUNT&&BASE(DECK_OF(r)[i])<C_APOTHEOSIS)||BASE(DECK_OF(r)[i])==G_SHIV||(BASE(DECK_OF(r)[i])>=W_BETA&&BASE(DECK_OF(r)[i])<K_CURSE_OF_THE_BELL)||BASE(DECK_OF(r)[i])>=S5_END||(LEVEL(DECK_OF(r)[i])>1&&BASE(DECK_OF(r)[i])!=C_SEARING_BLOW&&BASE(DECK_OF(r)[i])!=H_Strike_Hermit&&BASE(DECK_OF(r)[i])!=H_Defend_Hermit))return false;
+    for(int i=0;i<r->relicN;i++)if((unsigned)r->relics[i]>=(slot5_run(r)?RELIC_COUNT:I_OldLocket))return false;
     for(int i=0;i<3;i++)if((unsigned)r->bottled[i]>r->deckN)return false;
-    for(int i=0;i<5;i++)if((unsigned)*slot(r,i)>=P_END)return false;
+    for(int i=0;i<5;i++)if((unsigned)*slot(r,i)>=(slot5_run(r)?P_END:P_Tonic))return false;
     if(len<offsetof(Run,version))r->fights=r->floor<3?r->floor:3;
     if(len==offsetof(Run,route)){ r->potions[0]=1; r->potions[1]=2; }
     if(r->secondBoss&&(r->difficulty!=MAX_ASCENSION||r->act!=3||(!atHeart&&r->floor!=16)||
@@ -90,4 +94,5 @@ static bool read_run(Run *r,const char *path) {
     }
     return validate_run(r,len);
 }
+#include "pending_rewards.h"
 #include "save_slots.inc"

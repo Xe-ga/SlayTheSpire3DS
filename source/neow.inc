@@ -33,6 +33,7 @@ static void neow_label(char*out,int i){
     int g=gifts[i];
     char effect[288],loss[192]="";
     if(g==NW_HP||g==NW_HP2)ui_print(effect,sizeof effect,"Получить %d макс. ОЗ",(run.maxhp/10)*(g==NW_HP2?2:1));
+    else if(g==NW_SWAP&&slot5_run(&run))snprintf(effect,sizeof effect,"%s",S5_TXT_SWAP);
     else if(g==NW_SWAP)ui_print(effect,sizeof effect,"%s",run.silent==3?"Отдать Чистую воду   /   Реликвия босса":run.silent==2?"Отдать ядро   /   Реликвия босса":run.silent?"Отдать Кольцо змеи   /   Реликвия босса":"Отдать Горящую кровь   /   Реликвия босса");
     else snprintf(effect,sizeof effect,"%s",tr(titles[g]));
     if(i==2)switch(neowPrice){

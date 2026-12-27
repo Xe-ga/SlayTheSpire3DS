@@ -12,8 +12,8 @@ int empty_slot(Run*r){
 int roll_potion(const Run*r){
     int n=0,pool[P_END],x=rand()%100,t=x<65?R_COMMON:x<90?R_UNCOMMON:R_RARE;
     for(int j=1;j<P_END;j++){
-        int owner=j>=P_BottledMiracle?3:j>=P_FocusPotion?2:j>=P_PoisonPotion?1:j>=P_BloodPotion&&j<=P_HeartOfIron?0:-1;
-        if((owner<0||owner==r->silent)&&POTIONS[j].rarity==t)pool[n++]=j;
+        int owner=j>=P_Tonic?4:j>=P_BottledMiracle?3:j>=P_FocusPotion?2:j>=P_PoisonPotion?1:j>=P_BloodPotion&&j<=P_HeartOfIron?0:-1;
+        if((owner<0||owner==(slot5_run(r)?4:r->silent))&&POTIONS[j].rarity==t)pool[n++]=j;
     }
     return pool[rand()%n];
 }
@@ -66,6 +66,7 @@ bool bottled(const Run*r,int index){
     return false;
 }
 void remove_card(Run*r,int index){
+    if(has_relic(r,I_StraightRazor))heal_run(r,15);
     if(BASE(DECK_OF(r)[index])==K_PARASITE&&r->maxhp>3){r->maxhp-=3;if(r->hp>r->maxhp)r->hp=r->maxhp;}
     r->deckN--;
     for(int j=index;j<r->deckN;j++)DECK_OF(r)[j]=DECK_OF(r)[j+1];
@@ -75,11 +76,13 @@ int transformed(const Run*r,int old){
     int id;
     int first=is_curse(old)?K_INJURY:BASE(old)>=W_BETA?C_APOTHEOSIS:BASE(old)>=W_ALPHA?W_ALPHA:BASE(old)>=S_RITUAL_DAGGER?C_APOTHEOSIS:BASE(old)>=D_AGGREGATE?D_AGGREGATE:BASE(old)>=G_A_THOUSAND_CUTS?G_A_THOUSAND_CUTS:BASE(old)>=C_APOTHEOSIS?C_APOTHEOSIS:0;
     int end=first==W_ALPHA?W_BETA:first==K_INJURY?K_NECRONOMICURSE:first==D_AGGREGATE?S_RITUAL_DAGGER:first==G_A_THOUSAND_CUTS?G_SHIV:first?G_A_THOUSAND_CUTS:CARD_COUNT;
+    if(slot5_run(r)&&slot5_card(old)){first=S5_FIRST;end=S5_END;}
     do id=first+rand()%(end-first);
-    while(!pool_card(r,id)||id==BASE(old)||CARDS[id].rarity==R_STARTER);
+    while(!pool_card(r,id)||id==BASE(old)||card_def(id)->rarity==R_STARTER);
     return id;
 }
 static bool class_relic(const Run*r,int i){
+    if(i>=I_OldLocket)return slot5_run(r)&&(i!=I_ClaspedLocket||has_relic(r,I_OldLocket));
     if(i>=I_PureWater&&i<=I_Duality)return r->silent==3&&(i!=I_HolyWater||has_relic(r,I_PureWater));
     if(i>=I_CrackedCore&&i<=I_SymbioticVirus)return r->silent==2&&(i!=I_FrozenCore||has_relic(r,I_CrackedCore));
     if(i>=I_HoveringKite&&i<=I_WristBlade)
@@ -87,7 +90,7 @@ static bool class_relic(const Run*r,int i){
     switch(i){
     case I_BlackBlood:case I_Brimstone:case I_BurningBlood:case I_ChampionsBelt:
     case I_CharonsAshes:case I_MagicFlower:case I_MarkOfPain:case I_PaperFrog:
-    case I_RedSkull:case I_RunicCube:case I_SelfFormingClay:return !r->silent;
+    case I_RedSkull:case I_RunicCube:case I_SelfFormingClay:return !r->silent&&!slot5_run(r);
     default:return true;
     }
 }
@@ -97,7 +100,7 @@ static int roll_relic(Run*r,int tier,bool screenless){
     for(int pass=0;pass<4&&!n;pass++){
         for(int i=1;i<I_END;i++){
             if(i>=I_Circlet&&i<I_Omamori)continue;
-            if(!pool_relic(r,i)||!class_relic(r,i)||RELICS[i].rarity!=tier||r->spent[i]||has_relic(r,i))continue;
+            if(!pool_relic(r,i)||!class_relic(r,i)||RELICS[i].rarity!=tier||relic_used(r,i)||has_relic(r,i))continue;
             if(i==I_DarkstonePeriapt&&floor_number(r)>48)continue;
             if(i==I_CallingBell&&(r->relicN>MAX_RELICS-4))continue;
             if(i>=I_BottledFlame&&i<=I_BottledTornado){
@@ -116,7 +119,7 @@ static int roll_relic(Run*r,int tier,bool screenless){
         tier=tier==R_SHOP?R_COMMON:(tier+1)%3;
     }
     if(!n)return I_Circlet;
-    int id=pool[rand()%n];r->spent[id]=1;return id;
+    int id=pool[rand()%n];mark_relic_used(r,id);return id;
 }
 int relic_of_tier(Run*r,int tier){return roll_relic(r,tier,false);}
 int bell_relic(Run*r,int tier){return roll_relic(r,tier,true);}
@@ -126,6 +129,17 @@ int gen_relic_reward(Run*r){
 }
 void take_relic(Run*r,int id){
     if(id<0||id>=I_END||r->relicN>=MAX_RELICS)return;
+    if(id>=I_OldLocket){
+        if(!slot5_run(r)||has_relic(r,id))return;
+        if(id==I_ClaspedLocket){
+            for(int j=0;j<r->relicN;j++)if(r->relics[j]==I_OldLocket){
+                r->relics[j]=id;acquire_card(r,K_INJURY);acquire_card(r,K_INJURY);return;
+            }
+            return;
+        }
+        mark_relic_used(r,id);r->relics[r->relicN++]=id;
+        return;
+    }
     if(id>=I_DimensionalCoin){
         if(!has_relic(r,id))r->relics[r->relicN++]=id;
         return;
@@ -136,7 +150,7 @@ void take_relic(Run*r,int id){
         for(int j=0;j<r->relicN;j++)if(r->relics[j]==(id==I_HolyWater?I_PureWater:id==I_BlackBlood?I_BurningBlood:id==I_FrozenCore?I_CrackedCore:I_SnakeRing)){r->relics[j]=id;return;}
         return;
     }
-    r->spent[id]=1;r->relics[r->relicN++]=id;
+    mark_relic_used(r,id);r->relics[r->relicN++]=id;
     if(id==I_CallingBell)acquire_card(r,K_CURSE_OF_THE_BELL);
     int gain=id==I_Strawberry||id==I_Waffle?7:id==I_Pear?10:id==I_Mango?14:0;
     r->maxhp+=gain;heal_run(r,gain);
@@ -166,19 +180,29 @@ static Offer stock_item(Run*r,Shop*s,int i,bool sale){
     if(i<7){
         int roll=rand()%100-r->rareOffset,t=i==5?R_UNCOMMON:i==6?R_RARE:roll<9?R_RARE:roll<46?R_UNCOMMON:R_COMMON;
         if(i==4&&t==R_COMMON)t=R_UNCOMMON;
-        int pool[CARD_TOTAL],n=0;
+        int pool[S5_END],n=0;
         bool mixed=mixed_pool(r);
         int first=i<5?(mixed?0:color_first(r)):C_APOTHEOSIS;
         int end=i<5?(mixed?W_BETA:color_end(r)):G_A_THOUSAND_CUTS;
         for(int j=first;j<end;j++){
             if(i<5&&mixed&&!colour_allowed(r,j))continue;
-            if(!pool_card(r,j)||CARDS[j].rarity!=t||(i<5&&CARDS[j].type!=i/2))continue;
+            if(!pool_card(r,j)||card_def(j)->rarity!=t||(i<5&&card_def(j)->type!=i/2))continue;
             bool dup=false;
             for(int k=0;k<7;k++)if(BASE(s->stock[k].id)==j)dup=true;
             if(!dup)pool[n++]=j;
         }
+        // A small pack can run out of a rarity. Keep the type, price the actual offer.
+        if(!n&&i<5&&slot5_run(r)){
+            for(int j=S5_FIRST;j<S5_END;j++){
+                if(!pool_card(r,j)||card_def(j)->rarity>R_RARE||card_def(j)->type!=i/2)continue;
+                bool dup=false;
+                for(int k=0;k<5;k++)if(BASE(s->stock[k].id)==j)dup=true;
+                if(!dup)pool[n++]=j;
+            }
+        }
         if(!n){out.sold=true;return out;}
         out.id=pool[rand()%n];out.type=GOODS_CARD;
+        t=card_def(out.id)->rarity;
         int base=(int[]){50,75,150}[t];
         out.price=base*(900+rand()%201)*(i>=5?12:10)/10000;
         if(sale){out.sale=true;out.price/=2;}

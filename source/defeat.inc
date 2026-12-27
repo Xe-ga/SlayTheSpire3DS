@@ -1,13 +1,15 @@
 // A defeat from a map event must never reuse the last encounter's monsters.
-static bool defeatIntro,defeatBattle;
+static bool defeatIntro,defeatBattle,hermitEnding;
 static unsigned defeatTick,defeatSeed;
 static void begin_result(State prev){
     defeatIntro=!won;defeatBattle=prev==ST_BATTLE;
+    hermitEnding=won&&run.act==4&&slot5_run(&run);
+    if(hermitEnding)sound(S_HM_GUN);
     defeatTick=tick;defeatSeed=run.seed+31u*run.floor+journal.total;
     if(defeatIntro){run.hp=0;sound(S_DEFEAT);}
     unsigned previous=spire_mask();
     log_result(&run,won);
-    spireNewKey=won&&run.silent<3&&!run.variant?spire_mask()&~previous:0;
+    spireNewKey=won&&hero_id(&run)<3&&!run.variant?spire_mask()&~previous:0;
     keyTime=0;
 }
 static bool defeat_input(u32 k,touchPosition p){
@@ -58,11 +60,11 @@ static void defeat_scene(bool top){
     }
     int x=centerHero?200:94;
     if(age<(unsigned)duration(28)){
-        actor(6,x-(run.silent?0:22),170,run.silent?69:86,run.silent?65:66,0);
+        actor(6,x-((run.silent||slot5_run(&run))?0:22),170,run.silent?69:86,run.silent?65:66,0);
     }else{
         float settle=clamp(((float)age-duration(28))/duration(13),0,1);
         paint(GLOW,x-71,148,142,36,0,0x010005,.84f);
-        paint(run.silent==3?FALLEN3:FALLEN0+run.silent,x-48,136-7*(1-settle),96,32,0,0xffffff,1);
+        paint(slot5_run(&run)?HM_FALLEN:run.silent==3?FALLEN3:FALLEN0+run.silent,x-48-(slot5_run(&run)?27:0),136-7*(1-settle)-(slot5_run(&run)?117:0),slot5_run(&run)?152:96,slot5_run(&run)?152:32,0,0xffffff,1);
     }
     box(0,24,400,216,0x120917,.2f*dark);
     death_mist(age,dark,true);

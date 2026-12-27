@@ -187,9 +187,18 @@ void draw_cards(Battle *b, int n) {
         }
         int id=DRAW_OF(b)[--b->drawN];
         if(b->confused&&card_def(id)->cost>=0)id=(id&~(7<<28))|((1+rand()%4)<<28);
+        bool seal=false;
+        if(is_curse(id)&&slot5_run(b->run)){
+            if(PROC(CharredGlove))b->hBonus+=3;
+            seal=!b->hLocket&&PROC(ClaspedLocket);
+            if(seal)b->hLocket=1;
+        }
         b->hand[b->handN++]=id;
         if(b->cardMoved)b->cardMoved(id,TO_DEAL+b->handN-1);
         draw_status(b,id);
+        if(seal){
+            b->handN--;exhaust_card(b,id);b->drawPending+=2;
+        }
     }
     b->drawPending=b->drawing=0;
 }
@@ -198,6 +207,10 @@ static void finish_draw(Battle*b,int extra);
 static void player_turn_start(Battle *b) {
     b->p.str+=b->demon;
     b->turn++; b->flame=0;
+    b->aim=b->aimTurn;b->hLocket=0;b->p.hShoe=HAS(Horseshoe);
+    b->hPrevious=b->hBasic=b->hDouble=b->hComboSpent=b->hTriggered=b->hCoalesce=0;
+    if(b->hBrawl)for(int i=0;i<b->eN;i++)if(targetable(b->e+i))
+        debuff(&b->e[i].f,&b->e[i].s5Mark,b->hBrawl);
     if(daily_has(b->run,MOD_CHAOS)&&reserve_piles(b,pile_total(b)+32)){
         int *pile=DRAW_OF(b);
         memmove(pile+10,pile,b->drawN*sizeof *pile);
@@ -212,11 +225,12 @@ static void player_turn_start(Battle *b) {
     int bonus=b->turn>1&&!b->attacks&&PROC(ArtOfWar);
     int extra=b->turn>1&&b->cardsThisTurn<=3&&PROC(Pocketwatch)?3:0;
     b->energy=(b->energy&&PROC(IceCream)?b->energy:0)+b->maxEnergy+b->berserk+bonus+b->nextEnergy;
+    if(b->energy<0)b->energy=0;
     watcher_start(b);
     extra+=b->learning;
     extra+=b->nextDraw+PROC(RingOfTheSerpent)+2*(b->turn==1&&PROC(SnakeRing));
     player_block(b,b->nextBlock);
-    b->nextEnergy=b->nextBlock=b->nextDraw=0;
+    b->nextEnergy=b->nextBlock=b->nextDraw=b->hDrained=0;
     for(int i=0;i<b->eN;i++)poison_target(b,i,b->fumes);
     b->cardsThisTurn=b->playedTypes=b->attacks=b->skills=0;
     if(b->intangible)b->intangible--;
@@ -234,7 +248,11 @@ static void player_turn_start(Battle *b) {
 }
 void watcher_resume_draw(Battle*b,int extra){finish_draw(b,extra);start_powers(b);}
 static void finish_draw(Battle*b,int extra){
-    draw_cards(b,b->drawPerTurn+extra-(b->lessDraw>0));
+    int first=b->handN,opening=b->drawPerTurn+extra-(b->lessDraw>0)+2*b->hDesire;
+    if(b->p.hp*2<=b->p.maxhp&&PROC(DentedPlate)){b->energy++;opening++;}
+    if(opening>0)draw_cards(b,opening);
+    for(int i=first,left=b->hEternal;i<b->handN&&left>0;i++)
+        if(card_cost(b,b->hand[i])>=0){b->hand[i]=h_discount(b,b->hand[i],1);left--;}
     if(b->lessDraw)b->lessDraw--;
     relics_fire(b, RH_TURN_START, 0);
     if(HAS(WarpedTongs)){
@@ -319,6 +337,7 @@ void on_hp_loss(Battle *b,bool card){
     if(PROC(SelfFormingClay))b->clay+=3;
     if(b->hpLoss==1&&PROC(CentennialPuzzle))draw_cards(b,3);
     if(PROC(RunicCube))draw_cards(b,1);
+    if(b->hEnemyTurn&&PROC(RyeStalk))draw_cards(b,1);
     if(card)b->p.str+=b->rupture;
 }
 void take_player_damage(Battle *b,int damage){
@@ -334,6 +353,7 @@ void take_card_damage(Battle *b,int id,int damage){
         if(lost&&b->buffer){b->buffer--;lost=0;}
         damage=b->p.block+lost;
     }
+    if(damage>=before+block&&before>0&&!b->hGhost&&PROC(PetGhost)){b->hGhost=1;damage=block;}
     hit(&b->p,damage);
     if(id>=0&&b->cardHurt)b->cardHurt(id,before-b->p.hp,block-b->p.block);
     if(b->p.hp<before)on_hp_loss(b,false);
@@ -352,6 +372,13 @@ void raw_enemy(Battle *b,int t,int amount){
 }
 static void finish_end(Battle*b);
 void enemies_begin(Battle *b) {
+    if(b->aim&&PROC(Spyglass))b->nextEnergy++;
+    b->aim=0;
+    for(int i=0;i<b->eN;i++){
+        Enemy *e=b->e+i;
+        if(e->holdMark)e->holdMark--;
+        else e->s5Mark=0;
+    }
     if(b->turn==7&&PROC(StoneCalendar))damage_all_raw(b,52);
     if(b->bomb[0])fire_all(b,C_THE_BOMB,b->bomb[0]);
     b->bomb[0]=b->bomb[1];b->bomb[1]=b->bomb[2];b->bomb[2]=0;
@@ -363,6 +390,7 @@ void enemies_begin(Battle *b) {
 }
 static void finish_end(Battle*b){
     if(!b->p.block&&PROC(Orichalcum))player_block(b,6);
+    if(PROC(BrassTacks))player_block(b,2);
     player_block(b,b->plate);
     if(b->constrict)take_player_damage(b,b->constrict);
     if(b->dexLoss)debuff(&b->p,&b->p.dex,-b->dexLoss);
@@ -374,6 +402,7 @@ static void finish_end(Battle*b){
         e->tickLoss=e->choke=e->slow=0;
         if(e->wings)e->wings=e->difficulty>=17?4:3;
     }
+    b->hEnemyTurn=1;
     b->poisonPending=!b->vault;
     if(!b->paced)poison_tick(b);
     b->p.str-=b->flex;b->flex=b->noDraw=b->rage=b->twice=0;
@@ -400,6 +429,7 @@ void poison_tick(Battle *b){
     }
 }
 void enemies_end(Battle *b){
+    b->hEnemyTurn=0;
     if(b->vault){b->vault=0;if(!battle_result(b)){player_turn_start(b);if(!b->orbPhase&&!b->scryStart)start_powers(b);}return;}
     for(int i=0;i<b->eN;i++)b->e[i].newborn=false;
     if (b->p.vuln&&b->decayVuln) b->p.vuln--;
@@ -437,6 +467,7 @@ int battle_result(const Battle *b) {
 
 void battle_finish(Battle *b) {
     if (battle_result(b)==1&&!b->escaped){
+        if(b->room==ROOM_ELITE&&PROC(BloodyTooth)){gain_gold(b->run,35);heal_battle(b,7);}
         if(PROC(FaceOfCleric)){b->run->maxhp++;b->p.maxhp++;if(!HAS(MarkOfBloom))b->p.hp++;}
         if(b->repair)heal_battle(b,b->repair);
         if(b->p.hp*2<=b->p.maxhp&&PROC(MeatOnTheBone))heal_battle(b,12);

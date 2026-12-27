@@ -3,17 +3,21 @@
 #include <stdio.h>
 #include <math.h>
 #include "images.h"
-static C3D_Tex tex[ART_COUNT];
-static Tex3DS_SubTexture sub[ART_COUNT];
+static C3D_Tex tex[HM_END];
+static Tex3DS_SubTexture sub[HM_END];
 #include <string.h>
 #include <zlib.h>
 // artpack.py stores Morton-ordered pixels in the exact GPU format.
 // No texture other than the opening menu is required to show the first frame.
 typedef struct {u32 offset,packed;u16 w,h,W,H;} Record;
-static Record table[ART_COUNT];
-static FILE *file;
+static Record table[HM_END];
+#include "hermit_manifest.h"
+#include "rig.h"
+static FILE *file,*extraFile;
+FILE *hermit_audio_file(void){return extraFile;}
+_Static_assert(HM_END-ART_COUNT==HM_N,"DLC art stride");
 static u8 chunk[600000],readBuffer[16384];
-static u32 fileSize,nextOffset,frame,lastUsed[ART_COUNT],resident;
+static u32 fileSize,nextOffset,frame,lastUsed[HM_END],resident;
 static int pending[8],pendingN;
 #define LIMIT (25u*1024*1024)
 static u32 bytes(const Record*r){return r->W*r->H*((r->packed>>31)?2:4);}
@@ -25,7 +29,7 @@ static unsigned reads;
 unsigned images_reads(void){return reads;}
 bool images_evict_idle(void){
     int victim=-1;
-    for(int i=0;i<ART_COUNT;i++)if(sub[i].width&&frame-lastUsed[i]>3&&
+    for(int i=0;i<HM_END;i++)if(sub[i].width&&frame-lastUsed[i]>3&&
         (victim<0||frame-lastUsed[i]>frame-lastUsed[victim]))victim=i;
     if(victim<0)return false;
     release(victim);
@@ -49,14 +53,18 @@ static const u8 *packed_data(u32 offset,u32 size){
     return dst;
 }
 static bool ensure(int id){
-    if((unsigned)id>=ART_COUNT)return false;
+    if((unsigned)id>=HM_END||(id>=ART_COUNT&&!extraFile))return false;
     lastUsed[id]=frame;
     if(sub[id].width)return true;
     const Record*r=table+id;
     u32 n=r->packed&0x7fffffff;
-    const u8 *packed=packed_data(r->offset,n);
+    const u8 *packed;
+    if(id>=ART_COUNT){
+        if(fseek(extraFile,r->offset,SEEK_SET)||fread(chunk,1,n,extraFile)!=n)return false;
+        packed=chunk;reads++;
+    }else packed=packed_data(r->offset,n);
     if(!packed)return false;
-    nextOffset=r->offset+n;
+    if(id<ART_COUNT)nextOffset=r->offset+n;
     // Evict only resources unused for several completed GPU frames.
     while(resident+bytes(r)>LIMIT)if(!images_evict_idle())return false;
     C3D_Tex *t=tex+id;
@@ -84,6 +92,30 @@ static bool ensure(int id){
     resident+=size;
     return true;
 }
+// The manifest pins this exact conversion, including the two mesh records.
+bool images_load_hermit(const char *path){
+    if(extraFile)return false;
+    FILE *f=fopen(path,"rb");if(!f)return false;
+    u32 sum=0,h[4],left=HM_BYTES;
+    while(left){
+        size_t n=left>sizeof readBuffer?sizeof readBuffer:left;
+        if(fread(readBuffer,1,n,f)!=n)goto fail;
+        sum=crc32(sum,readBuffer,n);left-=n;
+    }
+    cacheStart=cacheEnd=0;
+    if(fgetc(f)!=EOF||ferror(f)||sum!=HM_CRC||fseek(f,0,SEEK_SET)||
+        fread(h,1,16,f)!=16||memcmp(h,"HMT1",4)||h[1]!=HM_N||h[2]!=HM_BYTES||
+        fread(table+ART_COUNT,sizeof(Record),HM_N,f)!=HM_N)goto fail;
+    for(unsigned i=ART_COUNT;i<HM_END;i++){
+        Record r=table[i];
+        if(!r.w||!r.h||r.w>r.W||r.h>r.H||r.W>512||r.H>512||
+           !r.packed||r.packed>sizeof chunk||r.offset>HM_BYTES-r.packed)goto fail;
+    }
+    if(!rig_hermit(f))goto fail;
+    extraFile=f;return true;
+fail:
+    cacheStart=cacheEnd=0;fclose(f);return false;
+}
 bool images_load(void){
     file=fopen("romfs:/art.bin","rb");
     if(!file)return false;
@@ -91,8 +123,8 @@ bool images_load(void){
     cacheStart=cacheEnd=0;
     u32 h[4];
     if(fread(h,1,sizeof h,file)!=sizeof h||memcmp(h,"ART7",4)||h[1]!=ART_COUNT||
-        fread(table,1,sizeof table,file)!=sizeof table)return false;
-    fileSize=h[2];physical=nextOffset=sizeof h+sizeof table;
+        fread(table,1,(sizeof(Record)*ART_COUNT),file)!=(sizeof(Record)*ART_COUNT))return false;
+    fileSize=h[2];physical=nextOffset=sizeof h+(sizeof(Record)*ART_COUNT);
     if(h[3]>fileSize)return false;
     for(int i=0;i<ART_COUNT;i++){
         Record r=table[i];u32 n=r.packed&0x7fffffff;
@@ -107,9 +139,11 @@ bool images_load(void){
     return sub[FONT].width&&sub[TITLE].width;
 }
 void images_free(void){
-    for(int i=0;i<ART_COUNT;i++)if(sub[i].width)release(i);
+    for(int i=0;i<HM_END;i++)if(sub[i].width)release(i);
     if(file)fclose(file);
     file=NULL;
+    if(extraFile)fclose(extraFile);
+    extraFile=NULL;
 }
 void warm_clip(int first,int count,int k){
     if(pendingN>=8)return;
@@ -133,9 +167,21 @@ void images_next_frame(void){
     frame++;
 }
 #include "stereo.inc"
+// DLC icons are cropped to their alpha bounds, unlike the square base atlas.
+static inline void fit_item_icon(int id,float*x,float*y,float*w,float*h){
+    if(id<HM_ITEM_Momento||id>HM_ECLIPSE){
+        fit_bottle(id,x,y,w,h);
+        return;
+    }
+    const Record *r=&table[id];
+    if(!r->w||!r->h)return;
+    float s=fminf(*w/r->w,*h/r->h);
+    *x+=(*w-s*r->w)*.5f;*y+=(*h-s*r->h)*.5f;
+    *w=s*r->w;*h=s*r->h;
+}
 void art(int id,float x,float y,float w,float h) {
     if(collecting)remember((EyeDraw){D_IMAGE,id,x,y,w,h});
-    fit_bottle(id,&x,&y,&w,&h);
+    fit_item_icon(id,&x,&y,&w,&h);
     if(!ensure(id))return;
     C2D_Image im={&tex[id],&sub[id]};
     C2D_DrawImageAt(im,x,y,.5f,NULL,w/sub[id].width,h/sub[id].height);
@@ -163,11 +209,18 @@ void additive_blend(bool enabled){
 }
 void paint(int id,float x,float y,float w,float h,float angle,unsigned color,float alpha){
     if(collecting)remember((EyeDraw){D_TINT,id,x,y,w,h,angle,alpha,color});
-    fit_bottle(id,&x,&y,&w,&h);
+    fit_item_icon(id,&x,&y,&w,&h);
     if(!ensure(id))return;
     C2D_Image im={&tex[id],&sub[id]};
     C2D_ImageTint t=tint(color,alpha);
     C2D_DrawImageAtRotated(im,x+w/2,y+h/2,.5f,angle,&t,w/sub[id].width,h/sub[id].height);
+}
+// Use all six coordinate fields in a stereo command. The id holds opacity.
+void compass_triangle(float x,float y,float x1,float y1,float x2,float y2,unsigned c,float opacity){
+    int a=(int)(255*opacity+.5f);
+    if(collecting)remember((EyeDraw){D_TRIANGLE,a,x,y,x1,y1,x2,y2,c});
+    u32 color=C2D_Color32(c>>16,(c>>8)&255,c&255,a);
+    C2D_DrawTriangle(x,y,color,x1,y1,color,x2,y2,color,.5f);
 }
 void box(float x,float y,float w,float h,unsigned c,float alpha){
     if(collecting)remember((EyeDraw){D_RECT,0,x,y,w,h,0,alpha,c});

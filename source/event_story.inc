@@ -93,8 +93,8 @@ static void event_report(void){
     for(int j=0;j<5;j++){
         int from=*slot(&beforeEvent,j),to=*slot(&run,j);
         if(from==to)continue;
-        if(from)REPORT("- %s    ",POTIONS[from].name);
-        if(to)REPORT("+ %s    ",POTIONS[to].name);
+        if(from)REPORT("- %s    ",hm_potion_name(from));
+        if(to)REPORT("+ %s    ",hm_potion_name(to));
     }
     if(!*outcome)REPORT("%s",options[chosenOption]);
     #undef REPORT

@@ -5,7 +5,7 @@ static void draw_room_dialog(bool top){
     int field=band?(roomStep?roomStep-1:4):roomStep;
     if(top){
         room_rear(false);
-        actor(6,run.silent?90:66,186,run.silent?75:96,run.silent?72:73,0);
+        actor(6,(run.silent||slot5_run(&run))?90:66,186,run.silent?75:96,run.silent?72:73,0);
         if(band){
             actor(POINTY,168,186,73,78,1);
             actor(ROMEO,251,186,86,92,2);

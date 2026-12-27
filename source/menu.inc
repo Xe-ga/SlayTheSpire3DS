@@ -4,7 +4,7 @@ enum Overlay { NO_MENU, PAUSED, OPTIONS, CONFIRM_NEW, CONFIRM_QUIT, HISTORY, SEE
 static enum Overlay overlay;
 static bool heldRun,heldShop,quitGame;
 static State heldState;
-static int heldBrowser,heldIndex,menuSel;
+static int heldBrowser,heldIndex,menuSel,heldInspect,heldGrid;
 static bool heldGlossary;
 static unsigned heldTick,menuClock,selectedAt;
 static int selectedSilent,chosenLevel,variant;
@@ -47,22 +47,24 @@ static int pausedRule;
 static int ruleIndex,historyTab,profileHero,badgeIndex,detailPage,seedLevel;
 static bool customEditor,useSeed,ascend;
 static const char* hero_label(int id){
-    return id==3?"Созерцательница":id==2?"Дефект":id==1?"Безмолвная":"Латоносец";
+    return id==4?slot5_name():id==3?"Созерцательница":id==2?"Дефект":id==1?"Безмолвная":"Латоносец";
 }
 // compact the roster without changing the persistent hero IDs
-static int roster(int ids[4]){
+static bool slot5_allowed(void){return slot5_present()&&!variant&&!useSeed;}
+static int roster(int ids[5]){
     int n=0;
     for(int i=0;i<4;i++)if(hero_open(i))ids[n++]=i;
+    if(slot5_allowed())ids[n++]=4;
     return n;
 }
-static int portrait_x(int n,int i){return 160+(2*i+1-n)*35;}
+static int portrait_x(int n,int i){return 160+(2*i+1-n)*(n==5?31:35);}
 static int levelPreview=1;
 static void choose_hero(int id){
-    if(variant!=1&&!hero_open(id))id=0;
+    if(id==4?!slot5_allowed():(variant!=1&&!hero_open(id)))id=0;
     selectedSilent=id;selectedAt=menuClock;chosenLevel=0;levelPreview=1;
-    sound(id==3?S_WATCHER:S_IRON+id);
+    sound(id==4?S_HM_GUN:id==3?S_WATCHER:S_IRON+id);
 }
-static int level_cap(void){return useSeed?MAX_ASCENSION:journal.level[selectedSilent];}
+static int level_cap(void){return useSeed?MAX_ASCENSION:hero_level(selectedSilent);}
 static void preview_level(int level){
     chosenLevel=(int)clamp(level,0,level_cap());
     levelPreview=chosenLevel?chosenLevel:1;
@@ -89,14 +91,26 @@ static bool level_input(u32 k,touchPosition p){
 }
 #ifndef UI_TEST
 #define OPTIONS_FILE RUN_DIR "/options.bin"
+static int console_language(void){
+    // Indices in languages.h, in libctru CFG_LANGUAGE order.
+    static const u8 languages[]={20,1,3,2,5,4,23,22,10,6,0,24};
+    u8 code=CFG_LANGUAGE_EN;
+    if(R_SUCCEEDED(cfguInit())){
+        if(R_FAILED(CFGU_GetSystemLanguage(&code)))code=CFG_LANGUAGE_EN;
+        cfguExit();
+    }
+    return code<sizeof languages?languages[code]:1;
+}
 static void load_options(void){
+    uiLang=console_language();
     FILE*f=fopen(OPTIONS_FILE,"rb");
     if(!f)return;
-    unsigned char data[11]={0};
+    unsigned char data[12]={0};
     size_t n=fread(data,1,sizeof data,f);
-    if(((n==5&&data[0]==7)||(n==7&&data[0]==8)||(n==8&&data[0]==9)||(n==10&&data[0]==10)||(n==11&&data[0]==11))&&data[1]<3&&data[2]<6&&data[3]<2&&data[4]<2){
+    if(((n==5&&data[0]==7)||(n==7&&data[0]==8)||(n==8&&data[0]==9)||(n==10&&data[0]==10)||(n==11&&data[0]==11)||(n==12&&data[0]==12))&&data[1]<3&&data[2]<6&&data[3]<2&&data[4]<2){
         tempo=data[1];volume=data[2];softFx=data[3];shake=data[4];
-        if(n==11)seenHints=data[10]&ALL_HINTS;
+        wideBattle=n==12&&data[11]==1;
+        if(n>=11)seenHints=data[10]&ALL_HINTS;
         if(n>=10){swapXY=data[8]==1;reverseLR=data[9]==1;}
         if(n>=8&&data[7]<6)musicVolume=data[7];
         if(n>=7&&data[5]<LANG_COUNT&&data[6]<2){uiLang=data[5];cardMotion=data[6];}
@@ -109,7 +123,7 @@ static void save_options(void){
     FILE*f=fopen(OPTIONS_FILE,"wb");
     optionsError=!f;
     if(f){
-        unsigned char data[11]={11,tempo,volume,softFx,shake,uiLang,cardMotion,musicVolume,swapXY,reverseLR,seenHints};
+        unsigned char data[12]={12,tempo,volume,softFx,shake,uiLang,cardMotion,musicVolume,swapXY,reverseLR,seenHints,wideBattle};
         optionsError=fwrite(data,1,sizeof data,f)!=sizeof data;
         if(fclose(f))optionsError=true;
     }
@@ -137,19 +151,24 @@ static void return_title(void){
     if(heldRun){
         heldState=st;heldShop=shop;heldTick=tick;
         heldBrowser=deckOpen?browserKind:-1;
-        heldIndex=deckIndex;heldGlossary=glossaryOpen;
+        heldIndex=deckIndex;heldGlossary=glossaryOpen;heldInspect=inspectKind;heldGrid=gridY;
     }
     deckOpen=aiming=dragging=false;shop=false;
     st=ST_TITLE;change_menu(NO_MENU);
 }
 #include "draft33.inc"
 static void continue_run(void){
+    if(slot5_run(&run)&&!slot5_present()){sound(S_REJECT);return;}
+    // Previous previews forced every ordinary DLC run into practice mode.
+    if(slot5_run(&run)&&run.variant==2&&!run.modifiers){
+        run.variant=0;progress_snapshot(&run);
+    }
     if(run.draftTurn){heldRun=false;draft_open(false);return;}
     if(!heldRun){
         if(run.act==3&&run.floor==17)spire_start();
         else if(run.secondBoss)start_battle(ROOM_BOSS);
         else{
-            enter_map();
+            open_map_checkpoint(pendingRewards.tag==LOOT_TAG||pendingRewards.tag==STORE_TAG);
             int lane=(int)run.resumeLane-1;
             run.resumeLane=0;
             if(lane>=0&&lane<choiceN&&available(lane)){
@@ -161,7 +180,7 @@ static void continue_run(void){
     st=heldState;heldRun=false;tick=heldTick;
     if(st==ST_EVENT){if(resultPage)event_report();else event_options();}
     shop=st==ST_REWARD&&(page==STORE||(page==SWAP&&heldShop));
-    if(heldBrowser>=0){open_browser(heldBrowser);deckIndex=heldIndex;gridY=clamp(heldIndex/5*83,0,grid_max());glossaryOpen=heldGlossary;}
+    if(heldBrowser>=0){open_browser(heldBrowser);deckIndex=heldIndex;gridY=clamp(heldGrid,0,grid_max());glossaryOpen=heldGlossary;inspectKind=heldInspect;}
 }
 static unsigned seedValue;
 
@@ -174,7 +193,7 @@ static void starting_cards(int first,int end,int copies,int rolls,unsigned salt)
     bool neutral=first==C_APOTHEOSIS;
     for(int id=neutral?first:0;id<(neutral?end:W_BETA);id++){
         if(!neutral&&!colour_allowed(&run,id))continue;
-        if(CARDS[id].rarity<=R_RARE&&CARDS[id].type!=T_STATUS&&pool_card(&run,id))pool[n++]=id;
+        if(card_def(id)->rarity<=R_RARE&&card_def(id)->type!=T_STATUS&&pool_card(&run,id))pool[n++]=id;
     }
     for(int j=0;j<rolls&&n;j++){
         int at=mix(run.seed^salt^(j*0x9e3779b9u))%n;
@@ -219,16 +238,17 @@ static void new_run(void){
     eventPending=false;
     if(resume)clear_run();
     heldRun=resume=deckOpen=shop=won=false;
+    previewId=-1;unclaimed=skipBoss=false;pendingRewards=(PendingRewards){0};
     mode=stamp=returnPage=fxTime=enemyPhase=0;msg[0]=0;
     change_menu(NO_MENU);
     deck_release(&run);
-    if(selectedSilent==3)run_watcher(&run);else if(selectedSilent==2)run_defect(&run);else if(selectedSilent)run_silent(&run);else run_new(&run);
+    if(selectedSilent==4)slot5_start(&run);else if(selectedSilent==3)run_watcher(&run);else if(selectedSilent==2)run_defect(&run);else if(selectedSilent)run_silent(&run);else run_new(&run);
     run.variant=useSeed?(variant==1?1:2):0;
     run.difficulty=run.variant==1?0:chosenLevel;
-    run.modifiers=run.variant==1?daily_mask(seedValue):run.variant==2?customRules:0;
+    run.modifiers=slot5_run(&run)?0:run.variant==1?daily_mask(seedValue):run.variant==2?customRules:0;
     run.challengeDay=run.variant==1?selectedDay:0;
     if(run.difficulty)run.seenEvents|=ASCEND_ONE;
-    run.maxhp=starting_max(run.silent,run.difficulty);
+    run.maxhp=starting_max(hero_id(&run),run.difficulty);
     run.hp=starting_hp(run.maxhp,run.difficulty);
     if(run.difficulty>=10){
         memmove(DECK_OF(&run)+1,DECK_OF(&run),run.deckN*sizeof *DECK_OF(&run));
@@ -250,7 +270,7 @@ static void new_run(void){
     // Custom seed only. Apply last so Cursed Run cannot discard the set.
     if(run.variant==2 && seedValue==0x3D3D3D03u){
         run.dimReward=3;
-        for(int id=I_DimensionalCoin;id<I_END;id++)take_relic(&run,id);
+        for(int id=I_DimensionalCoin;id<I_OldLocket;id++)take_relic(&run,id);
     }
     if(run.modifiers){
         if(daily_has(&run,MOD_DRAFT)||daily_has(&run,MOD_SEALED)){
@@ -259,14 +279,14 @@ static void new_run(void){
         enter_map();
     }else{
         begin_event(true);
-        neow_plan(run.variant==2||(journal.blessings&(1u<<run.silent)));
+        neow_plan(run.variant==2||(journal.blessings&(1u<<hero_id(&run))));
     }
     act_begin();
 }
 static int title_step(void){return resume?36:42;}
 static int title_top(void){return (240-(5+resume)*title_step())/2;}
 static int menu_count(void){
-    if(overlay==OPTIONS)return 8;
+    if(overlay==OPTIONS)return 9;
     if(overlay==PAUSED)return st==ST_OVER?3:4;
     if(overlay)return 2;
     return 5+resume;
@@ -334,26 +354,30 @@ static void menu_update(u32 k,touchPosition p){
     }
     if(overlay==HERO_PICK){
         if(variant==1&&daily_focus(k,p))return;
+        if(selectedSilent==4&&slot5_allowed()&&((k&KEY_Y)||(touch&&in(p,191,160,128,29)))){
+            change_menu(NO_MENU);parent=HERO_PICK;open_browser(LIBRARY);library_page(6);
+            return;
+        }
         if((k&(KEY_B|KEY_START))||(touch&&in(p,4,190,100,48))){
             if(customEditor)seedLevel=chosenLevel;
             change_menu(variant==1?MODES:customEditor?RULES:useSeed?SEED_ENTRY:parent==MODES?MODES:NO_MENU);useSeed=false;return;
         }
         if(variant!=1){
             if(level_input(k,p))return;
-            int ids[4],n=roster(ids);
+            int ids[5],n=roster(ids);
             for(int i=0;i<n;i++){
                 if((k&(KEY_DLEFT|KEY_DRIGHT|KEY_L|KEY_R))&&ids[i]==selectedSilent){
                     if(n>1)choose_hero(ids[(i+((k&(KEY_L|KEY_DLEFT))?n-1:1))%n]);
                     return;
                 }
-                if(touch&&in(p,portrait_x(n,i)-32,33,64,68)){
+                if(touch&&in(p,portrait_x(n,i)-31,33,62,68)){
                     if(ids[i]!=selectedSilent)choose_hero(ids[i]);
                     return;
                 }
             }
         }
         if((k&KEY_A)||(touch&&in(p,107,190,209,48))){
-            if(variant!=1&&!hero_open(selectedSilent)){sound(S_REJECT);return;}
+            if(selectedSilent==4?!slot5_allowed():(variant!=1&&!hero_open(selectedSilent))){sound(S_REJECT);return;}
             if(resume)change_menu(CONFIRM_NEW);else new_run();
         }
         return;
@@ -383,7 +407,7 @@ static void menu_update(u32 k,touchPosition p){
     bool confirm=overlay==CONFIRM_NEW||overlay==CONFIRM_QUIT;
     bool tap=k&KEY_TOUCH;
     if(overlay!=OPTIONS||!(hidKeysHeld()&KEY_TOUCH))sliderDrag=false;
-    if(overlay==OPTIONS&&tap)sliderDrag=in(p,146,59,158,24)?1:in(p,146,179,158,24)?6:0;
+    if(overlay==OPTIONS&&tap)sliderDrag=in(p,146,56,158,21)?1:in(p,146,161,158,21)?6:0;
     if(sliderDrag&&!tap&&!(k&(KEY_B|KEY_START))){
         int v=(int)clamp((p.px-151)/24,0,5);
         if(sliderDrag==6)musicVolume=v;
@@ -401,7 +425,7 @@ static void menu_update(u32 k,touchPosition p){
         if(k&KEY_R){change_menu(COLLECTION);return;}
         if(k&KEY_SELECT){open_browser(LIBRARY);return;}
     }
-    int n=menu_count(),top=n==8?35:n==5?36:55,step=n==8?24:n==5?39:43;
+    int n=menu_count(),top=overlay==OPTIONS?35:n==5?36:55,step=overlay==OPTIONS?21:n==5?39:43;
     if(pause_has_map()){top=47;step=36;}
     if(!overlay&&st==ST_TITLE){top=title_top();step=title_step();}
     int delta=(k&KEY_DUP)?-1:(k&KEY_DDOWN)?1:0;
@@ -410,7 +434,7 @@ static void menu_update(u32 k,touchPosition p){
     if(tap){
         if(overlay==OPTIONS&&p.py>=203){
             if(!in(p,88,203,144,36))return;
-            menuSel=7;
+            menuSel=8;
         }else if(confirm){
             if(!in(p,12,148,296,50))return;
             menuSel=p.px>=160;
@@ -419,12 +443,12 @@ static void menu_update(u32 k,touchPosition p){
             menuSel=(p.py-top)/step;
         }
     }
-    if(overlay==OPTIONS&&menuSel<7){
+    if(overlay==OPTIONS&&menuSel<8){
         if(!tap&&!(k&(KEY_A|KEY_DLEFT|KEY_DRIGHT)))return;
         if(tap){
-            int y=35+24*menuSel;
+            int y=35+21*menuSel;
             if((menuSel==0||menuSel==5)&&!in(p,158,y+4,16,16)&&!in(p,282,y+4,16,16))return;
-            if(menuSel>=2&&menuSel<=4&&!in(p,257,y+1,24,20))return;
+            if(((menuSel>=2&&menuSel<=4)||menuSel==7)&&!in(p,257,y,24,20))return;
         }
         int dir=(k&KEY_DLEFT)||(tap&&p.px<228)?-1:1;
         if(menuSel==0)tempo=(tempo+dir+3)%3;
@@ -437,6 +461,7 @@ static void menu_update(u32 k,touchPosition p){
         if(menuSel==2)softFx=!softFx;
         if(menuSel==3)shake=!shake;
         if(menuSel==4)cardMotion=!cardMotion;
+        if(menuSel==7)wideBattle=!wideBattle;
         if(menuSel==5){
             uiLang=(uiLang+LANG_COUNT+dir)%LANG_COUNT;
             if(!load_strings(uiLang)){uiLang=0;sound(S_REJECT);}
@@ -469,7 +494,7 @@ static void menu_update(u32 k,touchPosition p){
     }
 }
 static const char *const optionTitle[]={
-    "Темп боя","Звуки","Мягкие вспышки","Тряска экрана","Анимации карт","Язык","Музыка","Назад"
+    "Темп боя","Звуки","Мягкие вспышки","Тряска экрана","Анимации карт","Язык","Музыка","","Назад"
 };
 static void settings_top(void){
     static const char *const help[]={
@@ -480,6 +505,7 @@ static void settings_top(void){
         "Полёт полученных карт и эффекты сжигания, сброса и добавления карт в руку.",
         "Язык интерфейса, карт и событий. Для недостающих переводов используется английский.",
         "Громкость музыки в меню и во время забега.",
+        "",
         "Сохранить настройки на SD-карту и вернуться в меню."
     };
     bool controls=overlay==CONTROLS;
@@ -490,11 +516,15 @@ static void settings_top(void){
     fit_text(controls?"Управление":"Настройки",NULL,0,137,9,(tl_box){152,22,11,18,1,1,TL_CENTER},AMBER,true);
     const char *label=controls?(menuSel?"Обратить L и R":"Поменять X и Y"):optionTitle[menuSel];
     const char *tip=controls?(menuSel?"Изменить направление выбора цели кнопками L и R.":"Поменять местами просмотр карты и завершение хода в бою."):help[menuSel];
+    if(!controls&&menuSel==7){
+        label=PATCH_TEXT.title;
+        tip=wideBattle?PATCH_TEXT.wide:PATCH_TEXT.standard;
+    }
     fit_text(label,NULL,0,43,57,(tl_box){314,23,12,18,1,1,TL_CENTER},ICE,true);
     paint(DAY29_DIV,53,82,294,7,0,0x90c0cd,.85f);
     fit_text(tip,NULL,0,52,101,(tl_box){296,61,11,16,2,4,TL_CENTER},WHITE,true);
     if(!controls&&menuSel==5)center(200,174,14,AMBER,"%s    %d / %d",langNames[uiLang],uiLang+1,LANG_COUNT);
-    else if(!controls&&menuSel==7)center(200,174,14,AMBER,"Запуск игры    %u мс",startupMs);
+    else if(!controls&&menuSel==8)center(200,174,14,AMBER,"Запуск игры    %u мс",startupMs);
     else if(!controls&&(menuSel<2||menuSel==6)){art(PAD_LEFT,107,173,16,16);art(PAD_RIGHT,277,173,16,16);center(200,174,13,AMBER,"Влево / вправо    Изменить");}
     else key_hint(200,174,322,14,AMBER,"A    Переключить");
     if(optionsError)center(200,219,13,0xffac86,"Не удалось сохранить настройки");
@@ -536,22 +566,22 @@ static void settings_bottom(void){
             art(icon,x,y,18,18);
             fit_text(((const char*[]){"Подтверждение","Отмена","Подробнее","Конец хода"})[i],NULL,0,x+22,y+2,(tl_box){114,18,10,14,1,1,TL_LEFT},WHITE,true);
         }
-    }else for(int i=0;i<7;i++){
-        int y=35+i*24;
+    }else for(int i=0;i<8;i++){
+        int y=35+i*21;
         if(i)box(19,y-1,282,1,0x4b7783,.42f);
-        settings_row(i,y,23,optionTitle[i],i>=2&&i<=4,i==2?softFx:i==3?shake:cardMotion);
+        settings_row(i,y,20,i==7?PATCH_TEXT.spacing:optionTitle[i],(i>=2&&i<=4)||i==7,i==2?softFx:i==3?shake:i==7?wideBattle:cardMotion);
         if(i==1||i==6){
             int level=i==1?volume:musicVolume;
             art(OPT_sliderBg,158,y+7,129,10);
             box(163,y+11,24*level,2,0x7bebeb,.92f);
-            art(OPT_slider,156+24*level,y+1,12,22);
+            art(OPT_slider,156+24*level,y,12,20);
             center(298,y+5,12,WHITE,"%d",level);
         }else if(i==0||i==5){
             art(DAY29_LEFT,158,y+4,16,16);art(DAY29_RIGHT,282,y+4,16,16);
             fit_text(i?langNames[uiLang]:((const char*[]){"Спокойный","Обычный","Быстрый"})[tempo],NULL,0,176,y+5,(tl_box){104,17,9,14,1,1,TL_CENTER},AMBER,true);
         }
     }
-    button(88,204,144,34,"B   Назад",!controls&&menuSel==7);
+    button(88,204,144,34,"B   Назад",!controls&&menuSel==8);
 }
 static void title_draw(void){
     if(openingFrame<INTRO_TEAM){opening_draw(true);return;}
@@ -567,10 +597,10 @@ static void title_draw(void){
         int dx=roundf(5*kick*sinf(age*2.3f)),dy=roundf(3*kick*cosf(age*1.7f));
         int slide=roundf(-72*powf(clamp(1-age/32,0,1),3));
         scene_depth(2.2f);
-        art(selectedSilent==3?WATCH_PORTRAIT:selectedSilent==2?DEFECT_TITLE:selectedSilent?SILENT_TITLE:IRON_TITLE,dx-8,dy-3,416,246);
+        art(selectedSilent==4?HM_SELECT:selectedSilent==3?WATCH_PORTRAIT:selectedSilent==2?DEFECT_TITLE:selectedSilent?SILENT_TITLE:IRON_TITLE,dx-8,dy-3,416,246);
         scene_depth(0);
         if(fall>0)box(0,0,400,240,0x04060c,.40f*fall);
-        u32 accent=selectedSilent==3?0xe0a1ff:selectedSilent==2?0x76e7ff:selectedSilent?0xa8fa86:0xffcb69;
+        u32 accent=selectedSilent==4?0xffc36c:selectedSilent==3?0xe0a1ff:selectedSilent==2?0x76e7ff:selectedSilent?0xa8fa86:0xffcb69;
         for(int i=0;i<30;i++){
             float opacity=.76f*(1-i/30.f);
             box(8*i,0,8,240,0x04060c,opacity);
@@ -579,16 +609,16 @@ static void title_draw(void){
             float t=((menuClock+31*i)%226)/226.f;
             paint(GLOW,190+(i*47)%211+8*sinf(t*5),240-250*t,9,10,0,accent,.76f*sinf(3.14159f*t));
         }
-        fit_text(selectedSilent==3?"Созерцательница":selectedSilent==2?"Дефект":selectedSilent?"Безмолвная":"Латоносец",NULL,0,slide+15,31,(tl_box){194,32,12,24,1,0,TL_LEFT},accent,true);
+        fit_text(selectedSilent==4?slot5_name():selectedSilent==3?"Созерцательница":selectedSilent==2?"Дефект":selectedSilent?"Безмолвная":"Латоносец",NULL,0,slide+15,31,(tl_box){194,32,12,24,1,0,TL_LEFT},accent,true);
         int level=variant==1?0:chosenLevel,max=starting_max(selectedSilent,level);
         art(HEART,slide+16,67,15,15);text(slide+36,67,.5,WHITE,0,"%d/%d",starting_hp(max,level),max);
         art(GOLD,slide+93,67,15,15);RuleMask active=variant==1?daily_mask(seedValue):variant==2?customRules:0;
         text(slide+113,67,.5,AMBER,0,"%d",active&RULE_BIT(MOD_RICH)?349:99);
-        const char *bio=selectedSilent==3?"Слепая монахиня. Меняет стойки и предвидит, какие карты придут в руку.":selectedSilent==2?"Боевой автомат, который обрёл сознание. Управляет сферами Молнии, Льда, Тьмы и Плазмы.":selectedSilent?
+        const char *bio=selectedSilent==4?S5_TXT_BIO:selectedSilent==3?"Слепая монахиня. Меняет стойки и предвидит, какие карты придут в руку.":selectedSilent==2?"Боевой автомат, который обрёл сознание. Управляет сферами Молнии, Льда, Тьмы и Плазмы.":selectedSilent?
             "Охотница из туманных земель. Ослабляет врагов ядами и наносит быстрые удары заточками.":
             "Последний из Латоносцев. Продал душу, чтобы обрести демоническую силу.";
         fit_text(bio,NULL,0,slide+16,89,(tl_box){186,74,10,14,1,6,TL_LEFT},WHITE,true);
-        int relic=selectedSilent==3?I_PureWater:selectedSilent==2?I_CrackedCore:selectedSilent?I_SnakeRing:I_BurningBlood;
+        int relic=selectedSilent==4?I_OldLocket:selectedSilent==3?I_PureWater:selectedSilent==2?I_CrackedCore:selectedSilent?I_SnakeRing:I_BurningBlood;
         if(active&RULE_BIT(MOD_CURSED)){
             int ids[]={I_CursedKey,I_DarkstonePeriapt,I_DuVuDoll};
             for(int j=0;j<3;j++)art(relic_art(ids[j]),slide+13+j*38,165,35,35);
@@ -611,9 +641,15 @@ static void title_draw(void){
     }
     else if(historyError)text(12,219,.46,WHITE,0,"Ошибка записи истории на SD");
 #ifdef OPEN_TEST
-    if(!overlay)text(272,219,.44,AMBER,0,"OPEN TEST   1.0.3");
+    if(!overlay)text(272,219,.44,AMBER,0,"OPEN TEST   1.0.4");
 #else
-    if(!overlay)text(300,219,.44,ICE,0,"3DS   1.0.3");
+    if(!overlay&&resume&&slot5_run(&run)&&!slot5_present())
+        center(200,215,14,AMBER,S5_TXT_MISSING);
+#if defined(UPDATE_ONLY) || defined(SLOT5_PROBE)
+    else if(!overlay)text(199,219,.44,ICE,0,"3DS   1.0.4   Community Update");
+#else
+    else if(!overlay)text(272,219,.44,ICE,0,slot5_present()?"HERMIT   DLC":"LAB    /    NO PACK");
+#endif
 #endif
     if(overlay==SEED_ENTRY&&customEditor){
         tooltip(20,92,360,65);center(200,111,19,AMBER,"Правила %d / %d       Код %08X",__builtin_popcountll(customRules),RULE_COUNT,seedValue);
@@ -665,20 +701,20 @@ static void menu_draw(void){
     if(overlay==HERO_PICK){
         if(variant==1){daily_draw(false);return;}
         center(160,7,18,AMBER,"Выберите героя");
-        int ids[4],n=roster(ids);
+        int ids[5],n=roster(ids);
         for(int j=0;j<n;j++){
             int i=ids[j];
             bool focus=i==selectedSilent;
-            int x=portrait_x(n,j),y=69-5*focus,d=focus?60:53;
+            int x=portrait_x(n,j),y=69-5*focus,d=n==5?(focus?56:50):(focus?60:53);
             if(focus){
                 paint(GLOW,x-61,y-61,122,122,0,0xffc85b,.79f+.12f*sinf(menuClock*.08f));
                 paint(SELECT_highlightButton2,x-34,y-34,68,68,0,0xffb233,1);
                 paint(SELECT_highlight,x-32,y-32,64,64,0,0xffec93,1);
             }
-            art(i==3?WATCH_BUTTON:i==2?SELECT_defect:i?SELECT_silent:SELECT_ironclad,x-d/2,y-d/2,d,d);
+            art(i==4?HM_BUTTON:i==3?WATCH_BUTTON:i==2?SELECT_defect:i?SELECT_silent:SELECT_ironclad,x-d/2,y-d/2,d,d);
         }
         button(5,194,95,39,"B  Назад",false);
-        bool ready=hero_open(selectedSilent);
+        bool ready=selectedSilent==4?slot5_allowed():hero_open(selectedSilent);
         {
             int cap=level_cap();
             tooltip(13,101,294,60);
@@ -696,7 +732,13 @@ static void menu_draw(void){
             tl_box description={268,24,9,14,1,2,TL_CENTER};
             tl_result layout=fit_text(desc,NULL,0,0,0,description,WHITE,false);
             fit_text(desc,NULL,0,26,130+(24-layout.height)/2,description,WHITE,true);
-            if(useSeed)center(160,164,13,ICE,"Забег без прогрессии");
+            if(selectedSilent==4){
+                char line[96];
+                snprintf(line,sizeof line,"%s %u   %s %u/5",tr("Очки"),hermit.points,tr("Открыто"),track_rank(hermit.points));
+                fit_text(line,NULL,0,13,163,(tl_box){180,17,9,14,1,1,TL_LEFT},ICE,true);
+                art(swapXY?PAD_X:PAD_Y,195,163,15,15);
+                fit_text(S5_TXT_BROWSE,NULL,0,213,164,(tl_box){98,17,10,14,1,1,TL_LEFT},ICE,true);
+            }else if(useSeed)center(160,164,13,ICE,"Забег без прогрессии");
             else center(160,164,13,ICE,"%s   %u    /    %s   %u / 5",tr("Очки"),journal.points[selectedSilent],tr("Открыто"),track_rank(journal.points[selectedSilent]));
         }
         button(107,194,208,39,"A  Начать забег",ready);
@@ -774,7 +816,9 @@ static void pause_draw_top(void){
 }
 
 #include "defeat.inc"
+#include "slot5_ending.inc"
 static void result_draw(bool top){
+    if(hermitEnding){hermit_victory(top);return;}
     if(spireNewKey){spire_key_draw(top);return;}
     if(!won&&defeatIntro){defeat_scene(top);return;}
     if(top){
@@ -791,6 +835,10 @@ static void result_draw(bool top){
             Run before={.silent=run.silent},after={.silent=run.silent};
             before.unlocks[run.silent]=unlockedPack;after.unlocks[run.silent]=unlockedPack+1;
             int ids[3],n=0;bool relic=false;
+            if(slot5_run(&run)){
+                for(int i=0;i<3;i++)ids[n++]=hermitUnlocks[unlockedPack-1][i];
+                relic=!(unlockedPack&1);
+            }
             for(int i=color_first(&before);i<color_end(&before)&&n<3;i++)
                 if(!pool_card(&before,i)&&pool_card(&after,i))ids[n++]=i;
             if(!n){
@@ -818,10 +866,12 @@ static void result_draw(bool top){
         center(200,210,14,ICE,"Код забега   %08X    /    A%d",start_seed(&run),run.difficulty);
     }else{
         center(160,8,17,AMBER,"%s   %d",tr("Очки"),finalPoints);
-        int h=run.silent;
-        unsigned xp=journal.points[h],rank=track_rank(xp),limit=rank==5?2000:trackSteps[rank+1]-trackSteps[rank],v=rank==5?limit:xp-trackSteps[rank];
-        box(26,36,268,7,0x344452,1);
-        if(v)box(26,36,268*v/limit,7,0xffce52,1);
+        int h=hero_id(&run);
+        unsigned xp=hero_points(h),rank=track_rank(xp),limit=rank==5?2000:trackSteps[rank+1]-trackSteps[rank],v=rank==5?limit:xp-trackSteps[rank];
+        if(!run.variant){
+            box(26,36,268,7,0x344452,1);
+            if(v)box(26,36,268*v/limit,7,0xffce52,1);
+        }
         if(run.challengeDay)day_title(160,52,run.challengeDay);
         else if(run.variant)center(160,53,14,ICE,"Забег без прогрессии");
         else center(160,53,14,ICE,"%u / %u     %s   %u / 5",v,limit,tr("Открыто"),rank);
@@ -841,6 +891,12 @@ static void result_draw(bool top){
 }
 
 static void result_input(u32 k,touchPosition p){
+    if(hermitEnding){
+        if(tick-defeatTick>12&&((k&(KEY_A|KEY_B))||((k&KEY_TOUCH)&&in(p,61,175,198,43)))){
+            hermitEnding=false;sound(S_CLICK);
+        }
+        return;
+    }
     if(spireNewKey){spire_key_input(k,p);return;}
     if(defeat_input(k,p))return;
     if(won&&((k&KEY_X)||((k&KEY_TOUCH)&&in(p,193,136,104,46))))change_menu(ABOUT_GAME);

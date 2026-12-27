@@ -8,6 +8,7 @@
 #include <string.h>
 #include "game.h"
 #include "images.h"
+#include "pending_rewards.h"
 #ifndef UI_TEST
 #include "save.h"
 #endif
@@ -52,6 +53,8 @@ static unsigned tick,startupMs;
 static int tempo=1,volume=4,musicVolume=3;
 #include "languages.h"
 static int uiLang;
+#include "community_text.h"
+#include "slot5_strings.h"
 #include "translate.inc"
 #include "scene_text.h"
 static const char *scene_line(int index){
@@ -60,7 +63,7 @@ static const char *scene_line(int index){
     const char *line=tr(key);
     return line==key?sceneRu[index]:line;
 }
-static bool swapXY,reverseLR;
+static bool swapXY,reverseLR,wideBattle;
 static bool softFx=false,shake=true,cardMotion=true;
 static int duration(int frames){return tempo==1?frames:tempo==0?(frames*5+3)/4:(frames*2+2)/3;}
 
@@ -93,13 +96,22 @@ _Static_assert(sizeof ruRelicNames/sizeof *ruRelicNames==I_DimensionalCoin,"reli
 _Static_assert(sizeof ruRelicEffects/sizeof *ruRelicEffects==I_DimensionalCoin,"relic descriptions");
 _Static_assert(sizeof relicStories/sizeof *relicStories==LANG_COUNT*I_DimensionalCoin,"relic stories");
 #endif
+#include "../build/hermit_items.h"
+static const char *hm_potion_name(int id){
+    return id>=P_Tonic?hermitPotionText[!!uiLang][id-P_Tonic][0]:POTIONS[id].name;
+}
+static const char *hm_potion_desc(int id){
+    return id>=P_Tonic?hermitPotionText[!!uiLang][id-P_Tonic][1]:POTIONS[id].desc;
+}
 static const char *relic_name(int id){
+    if(id>=I_OldLocket)return hermitRelicText[!!uiLang][id-I_OldLocket][0];
 #ifdef HAVE_RELIC_LORE
     if(!uiLang&&(unsigned)id<I_DimensionalCoin)return ruRelicNames[id];
 #endif
     return RELICS[id].name;
 }
 static const char *relic_desc(int id){
+    if(id>=I_OldLocket)return hermitRelicText[!!uiLang][id-I_OldLocket][1];
 #ifdef HAVE_RELIC_LORE
     if(!uiLang&&(unsigned)id<I_DimensionalCoin)return ruRelicEffects[id];
 #endif
@@ -114,8 +126,20 @@ static int dim_charge(int id){
 }
 static Node choice[7]; static int choiceN, mapSel;
 static int sel, target;                       /* выбранная карта в руке, цель */
-static bool rewardCompare;
-static int reward[4],rewardSel,rewardGold;
+static bool rewardCompare,unclaimed;
+static void reopen_loot(void);
+static void reopen_shop(void);
+static bool snapshot_shop(PendingRewards *m,bool onRug);
+static PendingRewards pendingRewards;
+static bool snapshot_loot(PendingRewards *m);
+static bool save_map_checkpoint(void){
+#if defined(UI_TEST) && !defined(CAMPAIGN_TEST)
+    return !unclaimed||valid_rewards(&run,&pendingRewards);
+#else
+    return save_checkpoint(&run,unclaimed?&pendingRewards:NULL);
+#endif
+}
+static int reward[REWARD_SLOTS],rewardSel,rewardGold;
 enum { MASTER, DRAW_PILE, DISCARD_PILE, BURNT_PILE, LIBRARY, SMITH, PURGE, CHANGE, BOOKS, MIRROR_POOL, WING_POOL, OFFER_FIRE, COPY_CARD, BOTTLE, CAGE, ASTRO };
 static Shop merchant;
 static void begin_shop(void);
@@ -298,7 +322,7 @@ static bool campSpent,campReward;
 static unsigned campEnd;
 static void open_browser(int kind);
 static int relic_art(int id);
-static int bottle_art(int id){return id>=P_BottledMiracle?WP0+id-P_BottledMiracle:ELIXIR0+id-1;}
+static int bottle_art(int id){return id>=P_Tonic?HM_TONIC+id-P_Tonic:id>=P_BottledMiracle?WP0+id-P_BottledMiracle:ELIXIR0+id-1;}
 static int *potion_slot(int i){return slot(&run,i);}
 static int scene_bg(void){return run.act==4?ENDING_BG:run.act==3?BEYOND_BG:run.act==2?CITY_BG:DUNGEON;}
 #include "depth_sizes.h"
@@ -455,7 +479,7 @@ static void grab_card(int i,touchPosition tp){
     dragId=bt.hand[i];dragTarget=target;
 }
 
-static int relic_art(int id){return id>=I_DimensionalCoin?DIM_COIN+id-I_DimensionalCoin:id>=I_CursedKey?EXTRA27_0+id-I_CursedKey:id>=I_PureWater?WI0+id-I_PureWater:id>=I_Omamori?UNLOCK_ITEM0+id-I_Omamori:id>I_Circlet?ALT_ITEM0+id-I_OddMushroom:ITEM0+id;}
+static int relic_art(int id){return id>=I_OldLocket?HM_ITEM_Momento+id-I_OldLocket: id>=I_DimensionalCoin?DIM_COIN+id-I_DimensionalCoin:id>=I_CursedKey?EXTRA27_0+id-I_CursedKey:id>=I_PureWater?WI0+id-I_PureWater:id>=I_Omamori?UNLOCK_ITEM0+id-I_Omamori:id>I_Circlet?ALT_ITEM0+id-I_OddMushroom:ITEM0+id;}
 static int chestSize,chestTime,chestRelic,chestGold;
 static int inspectIndex,effectPage,effectPages=1,orbIndex;
 static void orb_input(u32 k,touchPosition p);
@@ -672,13 +696,19 @@ static bool dim_checkpoint(void){
     return true;
 #else
     Run base={0};
-    if(!saved||!load_saved_run(&base))return false;
-    bool match=base.seed==run.seed&&base.act==run.act&&base.silent==run.silent&&
-        ((base.resumeLane==(unsigned)mapSel+1&&base.floor+1==run.floor)||
+    PendingRewards receipt={0};
+    if(!saved||!load_checkpoint(&base,&receipt))return false;
+    bool store=receipt.tag==STORE_TAG&&base.floor==run.floor;
+    bool match=base.seed==run.seed&&base.act==run.act&&hero_id(&base)==hero_id(&run)&&
+        (store||(base.resumeLane==(unsigned)mapSel+1&&base.floor+1==run.floor)||
          (run.secondBoss&&base.secondBoss==run.secondBoss&&base.floor==run.floor));
     if(match){
-        base.dimFlags=run.dimFlags;base.dimReward=run.dimReward;base.coinBefore=run.coinBefore;
-        match=save_run(&base);
+        base.dimReward=run.dimReward;base.coinBefore=run.coinBefore;
+        // Revisited stores resume from a post-purchase balance, not from the
+        // pre-room balance. Commit any newly settled credit exactly once.
+        if(store&&(run.dimFlags&DIM_PAID)&&!(base.dimFlags&DIM_PAID))gain_gold(&base,25);
+        base.dimFlags=run.dimFlags;
+        match=save_checkpoint(&base,store?&receipt:NULL);
     }
     deck_release(&base);
     return match;
@@ -696,13 +726,21 @@ static void map_view_init(void){
         while(mapSel<choiceN-1&&!available(mapSel))mapSel++;
     }
 }
-static void enter_map(void){
-    if(!run.resumeLane)dim_clear_room(&run);
+static void open_map_checkpoint(bool restoring){
+    // Keep the exact offers, selections and sold flags with the corresponding
+    // inventory. Entering the next node saves a new checkpoint without them.
+    bool store=st==ST_MERCHANT||(st==ST_REWARD&&shop);
+    unclaimed=restoring?valid_rewards(&run,&pendingRewards):
+        store?snapshot_shop(&pendingRewards,st==ST_REWARD):st==ST_REWARD&&snapshot_loot(&pendingRewards);
+    if(!unclaimed)pendingRewards=(PendingRewards){0};
+    if(!run.resumeLane&&pendingRewards.tag!=STORE_TAG)dim_clear_room(&run);
     campSpent=campReward=false;st=ST_MAP;mode=0;shop=false;previewMap=false;
     map_view_init();notice=msg[0]?170:0;
     // A pre-entry checkpoint stays on disk until the next safe boundary.
-    if(!run.resumeLane)saved=save_run(&run);
+    if(restoring)saved=true;
+    else if(!run.resumeLane)saved=save_map_checkpoint();
 }
+static void enter_map(void){open_map_checkpoint(false);}
 static int intro,outro,healShown,energyPulse;
 // Angles in sixtieths of a degree. Change speeds without changing the
 // current phase on the frame that spends or restores the last energy.
@@ -743,6 +781,7 @@ static void start_battle(RoomType r) {
 
 static void begin_event(bool intro);
 static void take_node(Node n) {
+    unclaimed=false;pendingRewards=(PendingRewards){0};
     if(run.floor&&!daily_has(&run,DAILY_FLIGHT)&&has_relic(&run,I_WingBoots)&&!linked(run.floor,visited(run.floor),mapSel))run.count[I_WingBoots]++;
 
     if(run.version==ACT5){
@@ -797,6 +836,10 @@ static void open_items(void);
 static void map_update(u32 k,touchPosition tp){
     if(!mode&&!stamp&&!dragging&&ink_input(k,tp))return;
     if(mode==2){map_items(k,tp);return;}
+    if(unclaimed&&!drawing&&!stamp&&!dragging&&((k&KEY_B)||((k&KEY_TOUCH)&&in(tp,86,205,144,35)))){
+        if(pendingRewards.tag==STORE_TAG)reopen_shop();else reopen_loot();
+        return;
+    }
     if(!stamp&&!dragging&&((k&KEY_X)||((k&KEY_TOUCH)&&in(tp,232,205,88,35)))){
         open_items();return;
     }
@@ -804,6 +847,7 @@ static void map_update(u32 k,touchPosition tp){
     if(stamp){
         if(!--stamp){
             // Persist only the map snapshot, never partially resolved room actions.
+            if(pendingRewards.tag==STORE_TAG)dim_clear_room(&run);
             run.resumeLane=mapSel+1;
             saved=save_run(&run);
             run.resumeLane=0;
@@ -980,7 +1024,14 @@ static void map_layer(bool top){
             burning(run.floor+1,mapSel)?"Элита + ключ":NODE_NAME[choice[mapSel]]);
         if(choice[mapSel]==N_BOSS)snprintf(place,sizeof place,"%d",floor_number(&run)+1);
         int sz=14;while(sz>10&&measure(place,sz,false)>143)sz--;
-        center(158,215,sz,AMBER,"%s",place);
+        if(unclaimed&&pendingRewards.tag==STORE_TAG)keyed_button(86,206,144,33,'B',"Торговец",true);
+        else if(unclaimed){
+            int left=0;
+            for(int j=0;j<pendingRewards.count;j++)if(!(pendingRewards.sold&(1u<<j)))left++;
+            char label[100];snprintf(label,sizeof label,"%s  %d",PATCH_TEXT.rewards,left);
+            keyed_button(86,206,144,33,'B',label,true);
+        }
+        else center(158,215,sz,AMBER,"%s",place);
         button(232,206,88,33,"X  Вещи",true);
     }
 }
@@ -1083,7 +1134,7 @@ static int foe_bottom(int i){
     if(k==HEART_BOSS)return 156;
     return 187;
 }
-static int foe_x(int i){
+static int base_foe_x(int i){
     int k=bt.e[i].kind;
     if(awakened_room()){
         if(i==2)return 316-(int)roundf(.49f*(wingWidth-162));
@@ -1097,6 +1148,17 @@ static int foe_x(int i){
     if(throne_room())return i==0?330:i==1?161:239;
     return bt.eN==1?282:bt.eN==2?217+i*112:bt.eN==3?164+i*91:bt.eN==4?154+i*69:148+i*56;
 }
+static int foe_x(int i){
+    int x=base_foe_x(i);
+    if(!wideBattle)return x;
+    if(surrounded())return x+(i?7:-7);
+    // Keep special formations on their scenery, including the throne and wings.
+    if(awakened_room()||throne_room()||bt.e[i].kind==HEART_BOSS)return x;
+    // Shift the group together. Never push the rightmost bar out of the viewport.
+    int right=x;
+    for(int j=0;j<bt.eN;j++)if(base_foe_x(j)>right)right=base_foe_x(j);
+    return x+(int)clamp(355-right,0,bt.eN==1?17:9);
+}
 static void remember(int hp[MAX_ENEMIES+1]){
     memset(previous,0,sizeof previous);
     memset(hp,0,(MAX_ENEMIES+1)*sizeof *hp);
@@ -1105,7 +1167,10 @@ static void remember(int hp[MAX_ENEMIES+1]){
         hp[i]=previous[i].hp;
     }
 }
+// A hit can spend the last stack before the renderer sees the battle.
+static bool ruggedImpact;
 static void effects(int hp[MAX_ENEMIES+1]){
+    ruggedImpact=false;
     impact=32;
     for(int i=0;i<=bt.eN;i++){
         const Fighter *now=i?&bt.e[i-1].f:&bt.p,*was=previous+i;
@@ -1131,13 +1196,21 @@ static void face_label(int id,float x,float y,float w,float h,float angle,float 
         pen+=advances[idx]*k;
     }
 }
+#include "slot5_ui.inc"
+static void upgrade_rank(int id,float x,float y,float w,float h,float angle,float alpha){
+    if(!LEVEL(id)||!numbered_upgrade(id)||w<30||alpha<.45f)return;
+    float off=h*.325f,sz=clamp(w*.205f,10,16);
+    float cx=x+w*.5f-off*sinf(angle),cy=y+h*.5f+off*cosf(angle);
+    center(roundf(cx),roundf(cy-sz*.52f),sz,0xafff6a,"+%d",LEVEL(id));
+}
 static void draw_face(int id,int price,float x,float y,float w,float h,float angle,float alpha){
     // The packed faces are 96 x 128. Centre the same aspect ratio in
     // every layout, including floating cards, shops and deck thumbnails.
     float ratio=fminf(w/96.f,h/128.f);
     // Static cards snap to the pixel grid. Prefer 1:1 texels in the
     // detail panel; keep fractional motion for the rotating hand.
-    if(!angle&&alpha==1&&(st!=ST_BATTLE||deckOpen||mode==3)){
+    if(fabsf(angle)<.001f&&alpha==1&&(st!=ST_BATTLE||deckOpen||mode==3||w>=66)){
+        angle=0;
         float width=roundf(96*ratio),height=roundf(128*ratio);
         if(ratio>=1&&ratio<1.1f){width=96;height=128;}
         x=roundf(x+(w-width)*.5f);y=roundf(y+(h-height)*.5f);
@@ -1146,21 +1219,33 @@ static void draw_face(int id,int price,float x,float y,float w,float h,float ang
         x+=(w-96*ratio)*.5f;y+=(h-128*ratio)*.5f;
         w=96*ratio;h=128*ratio;
     }
+    if(slot5_card(id)){slot5_face(id,price,x,y,w,h,angle,alpha);upgrade_rank(id,x,y,w,h,angle,alpha);return;}
     int index=BASE(id);
     bool special=(index>=S_BITE&&index<=S_JAX)||index==K_NECRONOMICURSE;
     int img=index>=K_CURSE_OF_THE_BELL?CURSE27_0+(index-K_CURSE_OF_THE_BELL)*2+(uiLang!=0):index>=W_ALPHA?WF0+(index-W_ALPHA)*3+(uiLang?2:LEVEL(id)?1:0):index==K_ASCENDERS_BANE?(uiLang?ROOM_BLANK4:ROOM_BASE4):special?(uiLang?ROOM_BLANK0:LEVEL(id)?ROOM_PLUS0:ROOM_BASE0)+(index==K_NECRONOMICURSE?3:index-S_BITE)*3:
         (uiLang?BLANK0:LEVEL(id)?PLUSFACE0:MINI0)+index-(index>=K_INJURY?3:0);
     paint(img,x,y,w,h,angle,0xffffff,alpha);
     if(uiLang)face_label(id,x,y,w,h,angle,alpha);
-    int normal=CARDS[BASE(id)].cost;
-    if(price!=normal&&price>=0&&price<=6){
+    int normal=card_def(BASE(id))->cost;
+    if(price!=normal&&price>=0){
         float ow=w*73/338,oh=h*73/451;
         float dx=(ow-w)/2,dy=(oh-h)/2;
         float cx=x+w*.5f+dx*cosf(angle)-dy*sinf(angle);
         float cy=y+h*.5f+dx*sinf(angle)+dy*cosf(angle);
         int badge=index>=W_ALPHA&&index<W_BETA?WB0:BASE(id)>=D_AGGREGATE&&BASE(id)<S_RITUAL_DAGGER?ENERGY_blue0_0:BASE(id)>=G_A_THOUSAND_CUTS&&BASE(id)<G_SHIV?ENERGY_green0_0:BASE(id)>=C_WOUND?ENERGY_colorless0_0:ENERGY_red0_0;
-        paint(badge+price+7*(price>normal&&normal>=0),cx-ow*.5f,cy-oh*.5f,ow,oh,angle,0xffffff,alpha);
+        if(price<=6){
+            paint(badge+price+7*(price>normal&&normal>=0),cx-ow*.5f,cy-oh*.5f,ow,oh,angle,0xffffff,alpha);
+        }else{
+            // The baked cost sprites stop at six. Never fall back to the printed zero.
+            int size=(int)clamp(oh*.84f,10,16);
+            char value[16];snprintf(value,sizeof value,"%d",price);
+            int width=(int)fmaxf(ow+3,measure(value,size,false)+7);
+            cx=fmaxf(cx,width/2+1);
+            paint(COST_BADGE,roundf(cx)-width/2,roundf(cy)-size/2-3,width,size+6,0,0x802736,alpha);
+            if(alpha>.35f)center(roundf(cx),roundf(cy)-size/2,size,WHITE,"%d",price);
+        }
     }
+    upgrade_rank(id,x,y,w,h,angle,alpha);
 }
 #include "upgrade_fx.inc"
 // The 96x128 mask has a 76x108 opaque core and a soft 10px margin.
@@ -1179,18 +1264,17 @@ static void card_focus(float x,float y,float w,float h,u32 color){
 }
 static void card_face(const Battle *b,int id,float x,float y,float w,float h,float angle){
     draw_face(id,card_cost(b,id),x,y,w,h,angle,1);
-    if(LEVEL(id)&&BASE(id)==C_SEARING_BLOW)
-        center(x+w/2,y+h*.79f,w*.18f,0xafff6a,"+%d",LEVEL(id));
 }
 static const char *card_type(int id){
     if(is_curse(id))return "Проклятие";
     return ((const char*[]){"Атака","Навык","Талант","Статус"})[card_def(id)->type];
 }
 static void card_title(int id,char *out,int cap){
-    if(BASE(id)==C_SEARING_BLOW&&LEVEL(id))ui_print(out,cap,"%s+%d",CARDS[BASE(id)].name,LEVEL(id));
+    if(numbered_upgrade(id)&&LEVEL(id))ui_print(out,cap,"%s+%d",card_def(BASE(id))->name,LEVEL(id));
     else ui_print(out,cap,"%s",card_def(id)->name);
 }
 #include "card_text.inc"
+#include "slot5_status.inc"
 static const char *tier_name(int rarity);
 // Reuse the pile art and flame so exhaust is distinct from Feel No Pain.
 static void keyword_icon(int icon,int x,int y,int d){
@@ -1217,8 +1301,10 @@ static void card_info(const Battle *b,int id,int t){
     else if(b&&b->corruption&&def->type==T_SKILL)hint="Скверна обнуляет цену навыка и сжигает его.";
     else if(def->exhaust)hint="После розыгрыша карта попадёт в сожжённые.";
     else if(def->type==T_POWER)hint="Талант действует до конца боя.";
+    int power=hermit_card_power(id);
+    if(power)hint=hermit_power_help(power);
     if(hint){
-        int icon=def->ethereal?POW_phantasmal:def->innate?DRAW:BASE(id)==C_PERFECTED_STRIKE?SWORD:
+        int icon=power?power:def->ethereal?POW_phantasmal:def->innate?DRAW:BASE(id)==C_PERFECTED_STRIKE?SWORD:
             BASE(id)==C_WHIRLWIND?POW_energized_green:b&&b->corruption&&def->type==T_SKILL?POW_corruption:
             def->exhaust?FIRE0:BUFF;
         keyword_icon(icon,12,171,18);
@@ -1255,6 +1341,7 @@ static void update_pick(u32 k,touchPosition p){
         if(battle_result(&bt))after_battle();
     }
 }
+static bool pending_deal(int slot);
 static void draw_pick(void){
     static const char *title[]={"","Улучшить карту","Сжечь карту","Скопировать карту","Вернуть из сожжённых","Из сброса наверх колоды","Сжечь карту","Из руки наверх колоды","Выбрать карту","Взять из добора","Вернуть из сброса","Выберите для сброса","Наверх добора за 0","Кошмар   /   3 копии","Голограмма   /   Из сброса","Переработать карту","Поиск   /   Из добора","Сжечь карты","Сбросить карты","Вниз колоды","Сохранить в руке","Предвидение  /  Сбросить","Желание","Выберите стойку","Выбрать карту","Сыграть дважды","Вернуть и оставить"};
     if(pickIndex>=bt.optionN)pickIndex=0;
@@ -1264,6 +1351,10 @@ static void draw_pick(void){
     center(160,26,12,ICE,"%d / %d",pickIndex+1,n);
     for(int i=first;i<n&&i<first+4;i++){
         int x=8+(i-first)*80;
+        if(bt.pick==PICK_DISCARD&&pending_deal(OPTIONS_OF(&bt)[i])){
+            art(DRAW,x+24,27,15,15);
+            if(i!=pickIndex)card_focus(x,47,64,92,ICE);
+        }
         if(i==pickIndex)card_focus(x,47,64,92,AMBER);
         card_face(&bt,option_card(&bt,i),x,47,64,92,0);
     }
@@ -1276,6 +1367,9 @@ enum { PLAYER, ROUND_END, WINDUP, REPEAT_HIT, RECOVER, ROUND_START };
 static float effect_height(int t);
 static float ease01(float);
 #include "card_motion.inc"
+static bool pending_deal(int slot){
+    return (unsigned)slot<MAX_HAND&&deals[slot].span&&deals[slot].age<=0&&deals[slot].id==bt.hand[slot];
+}
 #include "card_hurt.inc"
 static void attach_card_animation(void){
     memset(arcs,0,sizeof arcs);bt.cardMoved=move_card;bt.cardHurt=record_card_hurt;bt.fireHit=record_fire_hit;
@@ -1310,9 +1404,13 @@ static void speech(int cx,int y,const char *s,float opacity){
 #include "fx.inc"
 static void try_play(void){
     int hp[MAX_ENEMIES+1];remember(hp);
-    if(!bt.handN)return;
+    if((unsigned)sel>=(unsigned)bt.handN)return;
     int oldCount=bt.handN,oldBurnt=bt.burntN;
     played=bt.hand[sel];playedCost=card_cost(&bt,played);flyX=handX[sel];flyY=handY[sel];
+    // Move outstanding deals before play_card can emit draws or discards.
+    PileFlight pending=deals[sel];
+    memmove(deals+sel,deals+sel+1,(oldCount-sel-1)*sizeof *deals);
+    deals[oldCount-1].span=0;
     if(play_card(&bt,sel,target)){
         cardBurns=false;
         for(int j=oldBurnt;j<bt.burntN;j++)if(BASE(BURNT_OF(&bt)[j])==BASE(played))cardBurns=true;
@@ -1325,7 +1423,10 @@ static void try_play(void){
         }
         if(sel>=bt.handN)sel=bt.handN?bt.handN-1:0;
         fix_target(1);
-    }else {sound(S_REJECT);fail=83;}
+    }else {
+        memmove(deals+sel+1,deals+sel,(oldCount-sel-1)*sizeof *deals);
+        deals[sel]=pending;sound(S_REJECT);fail=83;
+    }
 }
 
 static void confirm_card(void){
@@ -1407,8 +1508,10 @@ static void advance_turn(void){
     const Move *m=&step;
     int hp[MAX_ENEMIES+1];remember(hp);
     int before=bt.p.block;
+    bool hadRugged=bt.ward>0;
     bool again=enemy_step(&bt,enemyIndex,hitIndex++);
     effects(hp);blocked=before-bt.p.block;
+    ruggedImpact=hadRugged&&damage[0]>0&&m->type==M_ATTACK;
     // The dedicated revival effect already animates the restored HP.
     if((e->kind==AWAKENED&&actionMove==2)||(e->kind==DARKLING&&actionMove==4))
         damage[enemyIndex+1]=0;
@@ -1435,7 +1538,8 @@ static void set_mode(int m){
 static bool can_use(void){
     if(item<run.relicN||item>=run.relicN+slots(&run))return false;
     int p=*potion_slot(item-run.relicN);
-    if(st==ST_MAP)return p==P_BloodPotion||p==P_EntropicBrew||p==P_FruitJuice;
+    if(st!=ST_BATTLE)return p==P_BloodPotion||p==P_EntropicBrew||p==P_FruitJuice;
+    if((has_relic(&run,I_BartenderGlass)&&bt.hGlass>=2)||(p==P_Eclipse&&(!bt.burntN||bt.handN>=MAX_HAND)))return false;
     return p&&p!=P_FairyPotion&&!(p==P_SmokeBomb&&room==ROOM_BOSS);
 }
 #include "inventory.inc"
@@ -1454,7 +1558,9 @@ static void map_items(u32 k,touchPosition tp){
         if(has_relic(&run,I_ToyOrnithopter))heal_run(&run,5);
         if(run.hp>run.maxhp)run.hp=run.maxhp;
     }else return;
-    saved=save_run(&run);sound(S_CARD);
+    // Preserve the pre-entry checkpoint until the pending event is resolved.
+    if(st==ST_MAP)saved=save_map_checkpoint();
+    sound(S_CARD);
 }
 static void use_item(void){
     int hp[MAX_ENEMIES+1];remember(hp);
@@ -1681,7 +1787,7 @@ static void battle_step(u32 k,touchPosition tp){
         fxSpan=54;fxTime=40;fxStep=0;
         for(int j=0;j<bt.hitCount;j++)damage[bt.hitTarget[j]+1]=0;
         bool orbWave=bt.orbSerial!=orbBefore||bt.channelSerial!=chBefore;
-        if(!orbWave&&!bounced){sound(style(BASE(id))==CRUSH?S_IMPACT:S_CUT);pulse=card_def(id)->type==T_ATTACK?duration(20):0;}else pulse=0;
+        if(!orbWave&&!bounced){sound(slot5_card(id)?hermit_cue(BASE(id),waveAge):style(BASE(id))==CRUSH?S_IMPACT:S_CUT);pulse=card_def(id)->type==T_ATTACK?duration(20):0;}else pulse=0;
         waveTimer=duration(pending_strikes(&bt)?(orbWave?23:27):14);
         if(bt.waves&&BASE(bt.waveCard)==G_BOUNCING_FLASK)
             waveTimer=flaskSpan=duration(bt.flaskFrom<0?32:25);
@@ -1750,6 +1856,29 @@ static float foe_thrust(void){
 #include "wing_particles.inc"
 static void draw_pose(int actorId,int key,float phase,int index,float x,float y,int w,int h,float alpha,bool flying,int kind){
     bool mirror=st==ST_BATTLE&&surrounded()&&!index&&!bt.facing;
+    if(!index&&slot5_run(&run)){
+#ifndef UI_TEST
+        // Keep the tested 3DS scale. The Hermit is taller than the Ironclad.
+        float size=h*1.07f;
+        // In the idle rig the boots sit 28 source units to the right of
+        // the mesh midpoint. Align those boots with the Silent's anchor.
+        x-=(mirror?-1.f:1.f)*size*(28.f/258.f);
+        int clip=key==1?(ruggedImpact?2:1):0;
+        if(bonesOn&&rig_draw(RIG_HERMIT,clip,(tick%100)/100.f,phase,x,y,mirror?-size:size,size,alpha)){
+            // Downfall uses the bone of the eye slot. Sample the already
+            // blended pose so impact motion and the mirrored eye stay aligned.
+            float ex,ey;
+            if(!softFx&&rig_socket(RIG_HERMIT,0,&ex,&ey)){
+                float glow=.5f+.5f*sinf(tick*.094f),d=size*(.074f+.028f*glow);
+                paint(FX_shine2,ex-d/2,ey-d/2,d,d,tick*.015f,0xff6741,alpha*(.42f+.4f*glow));
+            }
+            return;
+        }
+        rigFallback=true;
+#endif
+        paint(HM_BUTTON,x-h*.48f,y-h,h,h,0,WHITE,alpha);
+        return;
+    }
     if(!index&&run.silent){
         // The staff shifts the rig bounds 37 units right of the planted foot.
         // Move only the pose, keeping the shadow and effects on the actor anchor.
@@ -1854,7 +1983,7 @@ static void actor(int kind,float x,float y,int w,int h,int index){
         int ref=run.silent?72:73;
         int size=fieldHeight[run.silent];
         w=(w*size+ref/2)/ref;h=(h*size+ref/2)/ref;
-        if(!run.silent&&st!=ST_BATTLE)x+=5;
+        if(!run.silent&&!slot5_run(&run)&&st!=ST_BATTLE)x+=5;
     }
     bool flying=kind==DAGGER||kind==HEART_BOSS||kind==WALKER||kind==BRONZE_ORB||kind==SPHERE||kind==HEXA||kind==8||
         (kind==BYRD&&index&&bt.e[index-1].wings);
@@ -1925,9 +2054,10 @@ static void actor(int kind,float x,float y,int w,int h,int index){
     }
     if(index)foe_shadow(kind,index-1,x,kind==BYRD||kind==BYRD_DOWN?shadowY:y,w,h,opacity,flying);
     else{
-        float footprint=w*(run.silent?.65f:.72f);
-        float anchor=x+(run.silent?0:w*(st==ST_BATTLE&&surrounded()&&!bt.facing?-.22f:.22f));
-        if(!run.silent)for(int side=-1;side<=1;side+=2)
+        bool hermit=slot5_run(&run);
+        float footprint=hermit?h*.64f:w*(run.silent?.65f:.72f);
+        float anchor=x+(run.silent||hermit?0:w*(st==ST_BATTLE&&surrounded()&&!bt.facing?-.22f:.22f));
+        if(!run.silent&&!hermit)for(int side=-1;side<=1;side+=2)
             paint(GLOW,anchor+(side*.20f-.15f)*w,y-5,w*.30f,9,0,0x050309,.89f);
         paint(GLOW,anchor-footprint*.76f,y-8,footprint*1.52f,19,0,0x060309,.86f);
         paint(GLOW,anchor-footprint*.53f,y-4,footprint*1.06f,10,0,0x080305,.85f);
@@ -1996,6 +2126,7 @@ static void reticle(int x,int y,int w,int h,unsigned color){
     }
 }
 static int intent_icon(const Enemy*e){
+    if(e->hStunned)return HM_POW_stun;
     Move m=enemy_intent(e);
     if(awakening(e))return 0;
     if(m.type==M_ATTACK)return SWORD;
@@ -2018,6 +2149,7 @@ static void intent(const Enemy *e,int x,int y,bool detail){
     if(has_relic(&run,I_RunicDome))return;
     Move m=enemy_intent(e);
     int icon=intent_icon(e);
+    if(icon==HM_POW_stun){art(icon,x-9,y,19,19);return;}
     if(icon==SWORD){
         int dam=intent_damage(&bt,e,m.val);
         if((e->kind==SPIRE_SHIELD||e->kind==SPIRE_SPEAR)&&surrounded()&&e!=bt.e+bt.facing&&bt.e[bt.facing].alive)dam=dam*3/2;
@@ -2206,12 +2338,17 @@ static void battle_draw_top(void){
     // The sword extends to the left. Aim at the torso, keeping the HP bar
     // stationary when the hero turns to face the other side.
     int direction=surrounded()&&!bt.facing?-1:1;
-    int heroX=surrounded()?200:run.silent?(bt.eN>=4?58:bt.eN==3?65:80):
+    bool swordsman=!run.silent&&!slot5_run(&run);
+    int heroX=surrounded()?200:!swordsman?(bt.eN>=4?58:bt.eN==3?65:80):
               (bt.eN>=4?79:bt.eN==3?83:99);
-    if(awakened_room()&&!run.silent)heroX-=4;
-    int pivot=run.silent?0:22;
+    if(awakened_room()&&swordsman)heroX-=4;
+    if(wideBattle&&!surrounded()){
+        int minX=!swordsman?52:bt.eN>=4?77:82;
+        heroX-=(int)clamp(heroX-minX,0,swordsman?12:16);
+    }
+    int pivot=swordsman?22:0;
     int origin=heroX-direction*pivot;
-    if(!run.silent&&!surrounded())origin+=bt.eN>=4?9:5;
+    if(swordsman&&!surrounded())origin+=bt.eN>=4?9:5;
     scene_depth(1.45f);
     stance_light(heroX);
     actor(6,origin+direction*20.f*hero_thrust(),186,run.silent?75:96,run.silent?72:73,0);
@@ -2264,12 +2401,12 @@ static void battle_draw_top(void){
     }
     room_front();
     header();
-    life(heroX,193,bt.eN>=4&&!run.silent?68:bt.eN==3&&!run.silent?74:bt.eN>=3?82:96,&bt.p,NULL);
+    life(heroX,193,bt.eN>=4&&swordsman?68:bt.eN==3&&swordsman?74:bt.eN>=3?82:96,&bt.p,NULL);
     const CardDef *focus=bt.handN?card_def(bt.hand[sel]):NULL;
     bool all=focus&&focus->all;
     bool self=focus&&!focus->targeted&&!all;
     if(!intro&&!outro&&((mode==1&&inspectIndex<0)||(self&&cardReady&&!mode&&!enemyPhase))){
-        int height=fieldHeight[run.silent];
+        int height=slot5_run(&run)?102:fieldHeight[run.silent];
         reticle(heroX,186-height/2,run.silent==1?96:88,height,ICE);
     }
     for(int i=0;i<bt.eN;i++){
@@ -2366,6 +2503,7 @@ static void battle_draw_top(void){
 }
 
 static const char *relic_lore(int id){
+    if(id>=I_OldLocket)return hermitRelicText[!!uiLang][id-I_OldLocket][2];
     static const char *const story[]={"В другом мире богатство измеряется пройденным путём.",
         "Стоило взглянуть на мир иначе, как он обрёл новую глубину.",
         "Пока один мир спит, другой набирается сил."};
@@ -2394,7 +2532,7 @@ static void details(void){
     if(mode==1){
         const Enemy *e=inspectIndex<0?NULL:&bt.e[inspectIndex];
         const Fighter *f=e?&e->f:&bt.p;
-        art(PAD_LB,25,6,19,19);art(PAD_RB,276,6,19,19);center(160,5,18,AMBER,"%s",e?ENEMIES[e->kind].name:run.silent==3?"Созерцательница":run.silent==2?"Дефект":run.silent?"Безмолвная":"Латоносец");
+        art(PAD_LB,25,6,19,19);art(PAD_RB,276,6,19,19);center(160,5,18,AMBER,"%s",e?ENEMIES[e->kind].name:slot5_run(&run)?(S5_TXT_NAME):run.silent==3?"Созерцательница":run.silent==2?"Дефект":run.silent?"Безмолвная":"Латоносец");
         center(160,29,14,WHITE,"ОЗ  %d / %d       Блок  %d",f->hp,f->maxhp,f->block);
         panel(7,49,306,144);
         condition_details(e);
@@ -2411,8 +2549,8 @@ static void details(void){
             name=relic_name(run.relics[item]);
         }else{
             int p=(*potion_slot(item-run.relicN));
-            name=p?POTIONS[p].name:"Пустой слот";
-            desc=p?POTIONS[p].desc:"Зелья можно найти после боя.";
+            name=p?hm_potion_name(p):"Пустой слот";
+            desc=p?hm_potion_desc(p):"Зелья можно найти после боя.";
         }
         fit_text(name,NULL,0,20,88,(tl_box){280,18,10,16,1,1,TL_LEFT},AMBER,true);
         if(relic)relic_info(run.relics[item],20,107,(tl_box){280,78,9,14,1,6,TL_LEFT});
@@ -2425,15 +2563,15 @@ static void details(void){
     }else{
         card_info(&bt,bt.hand[sel],target);
     }
-    button(55,199,210,39,st==ST_MAP?"B    К маршруту":"B    Вернуться к картам",true);
+    button(55,199,210,39,st==ST_MAP?"B    К маршруту":st!=ST_BATTLE?"B   Назад":"B    Вернуться к картам",true);
 }
 static void draw_energy(float shift){
     const bool empty=bt.energy<=0;
     float pulse=energyPulse/28.f;
     float d=(run.silent==2?76:run.silent==3?66:62)+4*sinf(pulse*3.14159f);
     float x=36+shift,y=35;
-    int base=run.silent==3?ORB_W0:run.silent==2?(empty?SPENT_blue1:ORB_BLUE1):empty?(run.silent?SPENT_green1:SPENT_red1):(run.silent?ORB_GREEN1:ORB1);
-    u32 color=fail?0xff3535:run.silent==3?0xca72ff:run.silent==2?0x65dbff:run.silent?0x67ff9c:0xff9324;
+    int base=slot5_run(&run)?(empty?HM_EMPTY1:HM_ENERGY1):run.silent==3?ORB_W0:run.silent==2?(empty?SPENT_blue1:ORB_BLUE1):empty?(run.silent?SPENT_green1:SPENT_red1):(run.silent?ORB_GREEN1:ORB1);
+    u32 color=fail?0xff3535:slot5_run(&run)?0xffc652:run.silent==3?0xca72ff:run.silent==2?0x65dbff:run.silent?0x67ff9c:0xff9324;
     paint(GLOW,x-42,y-42,84,84,0,color,empty?.14f:.59f+.31f*pulse);
     const float rad=3.14159265f/(180.f*60.f);
     float fast=energyAngle[0]*rad,slow=energyAngle[1]*rad;
@@ -2453,10 +2591,13 @@ static void draw_energy(float shift){
         paint(base+i,x-side/2,y-side/2,side,side,angle[i],run.silent==3&&empty?0x808080:0xffffff,1);
     }
     float glass=run.silent==1?d*1.75f:d;
-    paint(run.silent==3?ORB_W4:run.silent==2?BLUE_GLASS:run.silent?ORB_GREEN6:RED_GLASS,x-glass/2,y-glass/2,glass,glass,0,0xffffff,1);
+    paint(slot5_run(&run)?HM_ENERGY6:run.silent==3?ORB_W4:run.silent==2?BLUE_GLASS:run.silent?ORB_GREEN6:RED_GLASS,x-glass/2,y-glass/2,glass,glass,0,0xffffff,1);
     if(pulse>0&&!softFx){
         float s=57+30*(1-pulse);
-        paint(FX_combat_orbFlareOuter,x-s/2,y-s/2,s,s,pulse,color,.76f*pulse);
+        if(slot5_run(&run)){
+            s*=1.84f;
+            paint(HM_PULSE,x-s/2,y-s/2,s,s,pulse,WHITE,.8f*pulse);
+        }else paint(FX_combat_orbFlareOuter,x-s/2,y-s/2,s,s,pulse,color,.76f*pulse);
     }
     int size=bt.energy>9||bt.maxEnergy>9?19:run.silent==3?21:24;
     if(run.silent==2){
@@ -2543,18 +2684,21 @@ static void battle_content(void){
     int n=bt.handN;
     const CardDef *c=n?card_def(bt.hand[sel]):NULL;
     CardText d={"Завершите ход кнопкой X.",{{0}},0};
-    tl_box area={191,49,12,15,2,3,TL_LEFT};
+    bool hermitText=c&&slot5_card(bt.hand[sel]);
+    tl_box area=hermitText?(tl_box){204,51,13,15,1,3,TL_LEFT}:(tl_box){191,49,12,15,2,3,TL_LEFT};
     tl_result fit=c?prepare_text(&d,&bt,bt.hand[sel],target,area):(tl_result){.height=15};
     int descriptionY=31;
     float required=descriptionY+5+fit.height;
     panelH=ease(panelH,required);
     if(!drag_live()){
-        tooltip(72,5,210,fmaxf(panelH,required));
+        tooltip(72,5,hermitText?225:210,fmaxf(panelH,required));
         char name[96]="Рука пуста";
-        if(c)card_title(bt.hand[sel],name,sizeof name);
-        fit_text(fail?bt.error:name,NULL,0,84,9,(tl_box){172,19,10,16,2,1,TL_LEFT},
+        if(c){
+            card_title(bt.hand[sel],name,sizeof name);
+        }
+        fit_text(fail?bt.error:name,NULL,0,84,9,(tl_box){hermitText?187:172,19,10,16,2,1,TL_LEFT},
                  fail?0xff9372:c&&LEVEL(bt.hand[sel])?0xadff74:AMBER,true);
-        if(c)art(swapXY?PAD_X:PAD_Y,260,10,16,16);
+        if(c)art(swapXY?PAD_X:PAD_Y,hermitText?274:260,10,16,16);
         fit_text(d.s,d.span,d.count,84,descriptionY,area,WHITE,true);
     }
     for(int i=0;i<2;i++){
@@ -2632,10 +2776,13 @@ static void battle_content(void){
             fit_text(name,NULL,0,85,68,(tl_box){205,39,11,17,2,2,TL_CENTER},AMBER,true);
         }else{
             center(160,66,18,AMBER,"У вас ещё есть энергия");
-            int orb=run.silent==3?ORB_W0:run.silent==2?ORB_BLUE1:run.silent?ORB_GREEN1:ORB1;
-            for(int j=0;j<(run.silent==3?4:5);j++)art(orb+(run.silent==3?j:run.silent?(j+1)%5:j),135,89,24,24);
-            if(run.silent==1)art(ORB_GREEN6,126,80,42,42);
-            else art(run.silent==3?ORB_W4:run.silent==2?BLUE_GLASS:RED_GLASS,135,89,24,24);
+            if(slot5_run(&run))art(HM_ORB,135,89,24,24);
+            else{
+                int orb=run.silent==3?ORB_W0:run.silent==2?ORB_BLUE1:run.silent?ORB_GREEN1:ORB1;
+                for(int j=0;j<(run.silent==3?4:5);j++)art(orb+(run.silent==3?j:run.silent?(j+1)%5:j),135,89,24,24);
+                if(run.silent==1)art(ORB_GREEN6,126,80,42,42);
+                else art(run.silent==3?ORB_W4:run.silent==2?BLUE_GLASS:RED_GLASS,135,89,24,24);
+            }
             center(169,92,17,WHITE,"%d",bt.energy);
         }
         center(160,118,15,WHITE,"Всё равно завершить ход?");
@@ -2780,7 +2927,7 @@ static void room_cancel(void);
 #include "spire.inc"
 #include "browser.inc"
 #include "events.inc"
-static int highest_ascension(void){return journal.level[run.silent];}
+static int highest_ascension(void){return hero_level(hero_id(&run));}
 #include "menu.inc"
 #ifndef UI_TEST
 // The APT handler never touches the SD or mutates a room in progress.
@@ -2809,17 +2956,17 @@ static void resume_input(void){
 static void note_collection(void){
     if(st==ST_TITLE||st==ST_OVER)return;
     bool dirty=false;
-    for(int id=I_DimensionalCoin;id<I_END;id++)if(has_relic(&run,id))
+    for(int id=I_DimensionalCoin;id<=I_DimensionalRest;id++)if(has_relic(&run,id))
         dirty|=discover(journal.seenRelics,id);
     if(dirty)archiveCache=-1;
     if(run.variant){if(dirty)write_history();return;}
     dirty|=note_owned(&run);
     if(st==ST_REWARD&&page==CARDS_PICK)
-        for(int i=0;i<pickN;i++)dirty|=discover(journal.seenCards,BASE(reward[i]));
+        for(int i=0;i<pickN;i++)dirty|=discover_card(reward[i]);
     if(st==ST_REWARD&&page==STORE)
         for(int i=0;i<7;i++)if(merchant.stock[i].type==GOODS_CARD&&!merchant.stock[i].sold)
-            dirty|=discover(journal.seenCards,BASE(merchant.stock[i].id));
-    if(st==ST_BATTLE)for(int i=0;i<bt.handN;i++)dirty|=discover(journal.seenCards,BASE(bt.hand[i]));
+            dirty|=discover_card(merchant.stock[i].id);
+    if(st==ST_BATTLE)for(int i=0;i<bt.handN;i++)dirty|=discover_card(bt.hand[i]);
     if(dirty)write_history();
 }
 #endif
@@ -2829,7 +2976,11 @@ static void note_collection(void){
 #ifndef UI_TEST
 #include "rig_lab.inc"
 #ifdef STEREO_CHECK
+#ifdef SLOT5_PROBE
+#include "slot5_probe.inc"
+#else
 #include "stereo_check.inc"
+#endif
 #endif
 #ifdef FIELD_CHECK
 #include "field_check.inc"
@@ -2869,12 +3020,26 @@ int main(void) {
         while(aptMainLoop()){hidScanInput();if(hidKeysDown()&KEY_START)break;gspWaitForVBlank();}
         gfxExit(); return 1;
     }
-    read_history();load_options();dim_model();
+    // Load once at boot. An absent, short or oversized file leaves the roster unchanged.
+#ifdef UPDATE_ONLY
+    // One data-only NCCH, content index zero. Do not probe the separate 3DSX profile.
+    Result dlcMount=romfsMountFromTitle(0x0004008c0f53d100ULL,MEDIATYPE_SD,"hermit");
+    bool dlcLoaded=R_SUCCEEDED(dlcMount)&&images_load_hermit("hermit:/hermit.pack");
+    if(dlcLoaded||images_load_hermit(RUN_DIR "/hermit.pack"))slot5_install();
+    char dlcStatus[100];
+    snprintf(dlcStatus,sizeof dlcStatus,"StS3D Hermit mount=%08lx DLC=%d active=%d",(unsigned long)dlcMount,dlcLoaded,slot5_present());
+    svcOutputDebugString(dlcStatus,strlen(dlcStatus));
+#else
+    if(images_load_hermit("sdmc:/3ds/StS3D-Hermit/hermit.pack"))slot5_install();
+#endif
+    read_history();load_options();slot5_language(uiLang!=0);dim_model();
 #ifdef OPEN_TEST
     for(int h=0;h<4;h++){
         journal.points[h]=5550;journal.level[h]=MAX_ASCENSION;
     }
-    journal.blessings=15;
+    journal.blessings=31;
+    hermit=(HermitProgress){.tag=HERM_HISTORY,.points=5550,.level=20};
+    memset(hermit.cards,255,sizeof hermit.cards);memset(hermit.items,255,sizeof hermit.items);memset(hermit.potions,255,sizeof hermit.potions);
     memset(journal.seenCards,255,sizeof journal.seenCards);
     memset(journal.seenRelics,255,sizeof journal.seenRelics);
     memset(journal.seenPotions,255,sizeof journal.seenPotions);
@@ -2883,11 +3048,11 @@ int main(void) {
 #endif
     sounds_init();sound_level(volume);
     aptHookCookie life={0};aptHook(&life,app_lifecycle,NULL);
-    resume=load_saved_run(&run);
+    resume=load_checkpoint(&run,&pendingRewards);
     if(resume&&!run.variant&&!run.unlocks[3])progress_snapshot(&run);
     st=ST_TITLE;
 #ifdef UPDATE_ONLY
-    const char *bootStatus=resume?"StS3D 1.0.3 update ready, run loaded":"StS3D 1.0.3 update ready, no run";
+    const char *bootStatus=resume?"StS3D 1.0.4 update ready, run loaded":"StS3D 1.0.4 update ready, no run";
     svcOutputDebugString(bootStatus,strlen(bootStatus));
 #endif
 #ifdef SCENE_CAPTURE
@@ -3034,6 +3199,7 @@ int main(void) {
             if(deckOpen){
                 browser_update(k,tp);
                 if(!deckOpen&&st==ST_TITLE&&parent==CATALOG)change_menu(CATALOG);
+                if(!deckOpen&&st==ST_TITLE&&parent==HERO_PICK){parent=MODES;change_menu(HERO_PICK);}
             }
             else if((st==ST_MAP&&!mode&&!dragging&&!stamp&&(k&KEY_Y))||(st==ST_BATTLE&&!intro&&!outro&&!cardReady&&!endWarning&&!pending_strikes(&bt)&&!orb_busy()&&!enemyPhase&&!mode&&!aiming&&!bt.pick&&(k&KEY_SELECT)))open_browser(MASTER);
             else switch (st) {
@@ -3208,7 +3374,11 @@ int main(void) {
     }
 
     coin_poll(true);dim_stop_motion();aptUnhook(&life);
-    rig_free();sounds_free();images_free(); romfsExit();
+    rig_free();sounds_free();images_free();
+#ifdef UPDATE_ONLY
+    if(R_SUCCEEDED(dlcMount))romfsUnmount("hermit");
+#endif
+    romfsExit();
     
     C2D_Fini(); C3D_Fini(); gfxExit();
     return 0;

@@ -50,6 +50,10 @@ static int run_size(void *ctx,unsigned slot,size_t *size){
     s->slot=slot;s->writing=false;
     s->f=fopen(s->history?(slot?RUN_DIR "/history.b":RUN_DIR "/history.a"):(slot?RUN_B:RUN_A),"rb");
     if(!s->f)return errno==ENOENT?1:-1;
+    // Read the small header, CRC blocks and trailer in one buffered SD request.
+#ifdef __3DS__
+    setvbuf(s->f,NULL,_IOFBF,16384);
+#endif
     if(fseek(s->f,0,SEEK_END))return -1;
     long len=ftell(s->f);
     if(len<0)return -1;
@@ -72,6 +76,9 @@ static int run_replace(void *ctx,unsigned slot){
     if(run_close(s))return -1;
     s->slot=slot;s->writing=true;
     s->f=fopen(s->history?(slot?RUN_DIR "/history.b":RUN_DIR "/history.a"):(slot?RUN_B:RUN_A),"wb");
+#ifdef __3DS__
+    if(s->f)setvbuf(s->f,NULL,_IOFBF,16384);
+#endif
     return s->f?0:-1;
 }
 static int run_append(void *ctx,unsigned slot,const void *src,size_t n){
@@ -99,13 +106,20 @@ static ps_status read_payload_growing(ps_io *io,void *header,size_t n,ps_info *i
     if(status!=PS_OK||info->bytes!=size){free(p);return PS_IO;}
     memcpy(header,p,n);*payload=p;return PS_OK;
 }
-static bool decode_run(Run *r,ps_info info,const void *payload){
+static bool decode_run(Run *r,ps_info info,const void *payload,PendingRewards *pending){
     if(info.schema!=RUN_SCHEMA){
         if(!legacy_run(r,info))return false;
     }else{
         if(r->extended||r->capacity||info.bytes<sizeof *r)return false;
-        size_t n=(info.bytes-sizeof *r)/sizeof(int);
-        if(n!=(r->deckN>DECK_INLINE?(size_t)r->deckN:0))return false;
+        size_t n=r->deckN>DECK_INLINE?(size_t)r->deckN:0;
+        if(n>(info.bytes-sizeof *r)/sizeof(int))return false;
+        size_t end=sizeof *r+n*sizeof(int);
+        if(info.bytes!=end){
+            if(!payload||info.bytes-end!=sizeof(PendingRewards))return false;
+            const PendingRewards *m=(const PendingRewards*)((const char*)payload+end);
+            if(!valid_rewards(r,m))return false;
+            if(pending)*pending=*m;
+        }
         if(n){
             if(!payload||!deck_reserve(r,r->deckN))return false;
             memcpy(r->extended,(const char*)payload+sizeof *r,n*sizeof(int));
@@ -114,45 +128,50 @@ static bool decode_run(Run *r,ps_info info,const void *payload){
     if(validate_run(r,sizeof *r))return true;
     deck_release(r);return false;
 }
-static bool load_saved_run(Run *r){
+static bool load_checkpoint(Run *r,PendingRewards *pending){
+    if(pending)memset(pending,0,sizeof *pending);
     RunStream s={0};ps_io io=run_io(&s);ps_info info;Run candidate={0};void *payload;
     ps_status status=read_payload_growing(&io,&candidate,sizeof candidate,&info,&payload);
     if(run_close(&s)){free(payload);return false;}
     if(status==PS_EMPTY)return read_run(r,SAVE)||read_run(r,SAVE ".bak");
-    bool ok=status==PS_OK&&decode_run(&candidate,info,payload);
+    bool ok=status==PS_OK&&decode_run(&candidate,info,payload,pending);
     free(payload);
     if(ok)*r=candidate;
     return ok;
 }
-static bool save_run(const Run *r){
+static bool load_saved_run(Run *r){return load_checkpoint(r,NULL);}
+static bool save_checkpoint(const Run *r,const PendingRewards *pending){
+    if(pending&&!valid_rewards(r,pending))return false;
     Run candidate=*r;
     if(!validate_run(&candidate,sizeof candidate))return false;
     mkdir("sdmc:/3ds",0777);mkdir(RUN_DIR,0777);
     RunStream s={0};ps_io io=run_io(&s);ps_info info;
     size_t n=r->deckN>DECK_INLINE?(size_t)r->deckN:0;
-    size_t size=sizeof candidate+n*sizeof(int);
+    size_t size=sizeof candidate+n*sizeof(int)+(pending?sizeof *pending:0);
     candidate.extended=NULL;candidate.capacity=0;
     if(r->extended&&!n)memcpy(candidate.deck,r->extended,r->deckN*sizeof(int));
     void *wire=&candidate;
-    if(n){
+    if(n||pending){
         wire=malloc(size);if(!wire)return false;
         memcpy(wire,&candidate,sizeof candidate);
-        memcpy((char*)wire+sizeof candidate,DECK_OF(r),n*sizeof(int));
+        if(n)memcpy((char*)wire+sizeof candidate,DECK_OF(r),n*sizeof(int));
+        if(pending)memcpy((char*)wire+size-sizeof *pending,pending,sizeof *pending);
     }
     ps_status status=ps_save_fixed(&io,wire,size,RUN_SCHEMA,&info);
     if(status==PS_VERSION&&!run_close(&s)){
         Run old={0};void *buf;
         status=read_payload_growing(&io,&old,sizeof old,&info,&buf);
-        bool valid=!run_close(&s)&&status==PS_OK&&decode_run(&old,info,buf);
+        bool valid=!run_close(&s)&&status==PS_OK&&decode_run(&old,info,buf,NULL);
         free(buf);
         if(valid){
             deck_release(&old);
             status=ps_save(&io,wire,size,RUN_SCHEMA,&info);
         }else status=PS_VERSION;
     }
-    if(n)free(wire);
+    if(n||pending)free(wire);
     return !run_close(&s)&&status==PS_OK;
 }
+static bool save_run(const Run *r){return save_checkpoint(r,NULL);}
 static void clear_run(void){
     remove(RUN_A);remove(RUN_B);remove(SAVE);remove(SAVE ".bak");
 }

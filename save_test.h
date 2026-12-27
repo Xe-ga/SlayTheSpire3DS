@@ -162,5 +162,28 @@ static int save_tests(void){
     for(int i=0;i<dst.deckN;i++)if(history_card(0,i)!=DECK_OF(&dst)[i])return __LINE__;
     free(longDecks[0]);longDecks[0]=NULL;deck_release(&dst);
     fileLen[4]=fileLen[5]=0;memset(&journal,0,sizeof journal);clear_run();
+    // A fifth-hero history tail must coexist with unmodified base records.
+    historyError=false;hermit=(HermitProgress){0};
+    journal.points[0]=123;journal.level[0]=2;
+    write_history();read_history();
+    if(historyError||hermit.tag||hero_points(0)!=123)return __LINE__;
+    slot5_install();slot5_start(&src);src.act=3;src.floor=16;
+    src.potions[0]=P_Tonic;src.foesKilled=40;
+    if(!note_owned(&src))return __LINE__;
+    log_result(&src,true);
+    unsigned earned=hermit.points;
+    if(earned<300||hermit.level!=1||unlockedPack!=1||historyError)return __LINE__;
+    hermit=(HermitProgress){0};journal=(Journal){0};
+    read_history();progress_snapshot(&src);
+    if(historyError||hero_points(0)!=123||hero_level(0)!=2||hero_level(4)!=1||
+       hermit.points!=earned||hermit.plays!=1||hermit.stats.completed!=1||hermit.stats.wins!=1||
+       journal.details[0].hero!=4||src.hUnlock!=1||!pool_card(&src,H_LoneWolf)||pool_relic(&src,I_Spyglass)||
+       library_hidden(H_Snapshot)||!discovered(hermit.items,0)||!discovered(hermit.potions,0))return __LINE__;
+    slot5_start(&src);progress_snapshot(&src);src.floor=1;
+    if(!save_run(&src)||!load_saved_run(&dst)||!slot5_run(&dst)||dst.variant||dst.hUnlock!=1)return __LINE__;
+    deck_release(&dst);deck_release(&src);
+    run_new(&src);log_result(&src,false);read_history();
+    if(historyError||hero_points(4)!=earned||journal.details[1].hero!=4||journal.details[0].hero!=0)return __LINE__;
+    fileLen[4]=fileLen[5]=0;memset(&journal,0,sizeof journal);hermit=(HermitProgress){0};clear_run();
     return 0;
 }

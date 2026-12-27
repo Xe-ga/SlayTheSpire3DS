@@ -182,6 +182,8 @@ enum {
     I_DimensionalCoin=179,
     I_DimensionalDevice=180,
     I_DimensionalRest=181,
+    I_OldLocket=182,
+    I_RyeStalk, I_BartenderGlass, I_Horseshoe, I_Spyglass, I_RedScarf, I_DentedPlate, I_PetGhost, I_CharredGlove, I_ClaspedLocket, I_StraightRazor, I_BrassTacks, I_BlackPowder, I_BloodyTooth,
     I_END
 };
 enum {
@@ -227,5 +229,6 @@ enum {
     P_BottledMiracle=40,
     P_StancePotion=41,
     P_Ambrosia=42,
+    P_Tonic, P_BlackBile, P_Eclipse,
     P_END
 };

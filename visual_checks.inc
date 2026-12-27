@@ -233,7 +233,7 @@
     event_update(KEY_TOUCH,(touchPosition){160,67});CHECK(run.deckN==fullDeck-1&&resultPage);
     event_update(KEY_A,p);CHECK(st==ST_MAP&&run.deckN==fullDeck-1);
     st=ST_TITLE;change_menu(OPTIONS);menuSel=5;menu_update(KEY_DRIGHT,p);
-    CHECK(uiLang==1&&menu_count()==8);
+    CHECK(uiLang==1&&menu_count()==9);
     title_draw();screen();menu_draw();screen();
     change_menu(NO_MENU);begin_event(false);eventId=FALLING;eventSel=0;eventPending=false;prepare_extra();event_options();CHECK(optionCount==1);event_update(KEY_A,p);
     CHECK(!strcmp(event_line(-1),"Falling"));
@@ -421,14 +421,14 @@
         for(archiveGroup=0;archiveGroup<archive_groups();archiveGroup++){
             int entries=archive_count();CHECK(entries>0&&entries<=5*archive_cols(entries));total+=entries;
         }
-        CHECK(total==(kind?P_END-1:I_DimensionalCoin));
+        CHECK(!slot5_present()&&total==(kind?P_Tonic-1:I_DimensionalCoin));
     }
     archiveGroup=archiveIndex=0;archivePotions=false;
     menu_update(KEY_R,p);CHECK(archiveGroup==1&&archiveIndex==0);
     title_draw();screen();menu_draw();screen();
     menu_update(KEY_X,p);CHECK(archivePotions&&archiveIndex==0);
     title_draw();screen();menu_draw();screen();
-    menu_update(KEY_B,p);change_menu(OPTIONS);menu_update(KEY_TOUCH,(touchPosition){163,185});
+    menu_update(KEY_B,p);change_menu(OPTIONS);menu_update(KEY_TOUCH,(touchPosition){163,171});
     CHECK(musicVolume==0&&volume==5);
     menu_update(KEY_DRIGHT,p);CHECK(musicVolume==1);
     title_draw();screen();menu_draw();screen();
@@ -570,8 +570,8 @@
 
     run_new(&run);start_battle(ROOM_NORMAL);intro=enemyPhase=outro=0;mode=0;
     bt.burntN=2;bt.burnt[0]=G_STORM_OF_STEEL+UPGRADE;bt.burnt[1]=C_WILD_STRIKE;
-    CHECK(generated_card(bt.burnt[0])==G_SHIV+UPGRADE&&generated_card(C_WILD_STRIKE)==C_WOUND);
-    CHECK(generated_card(D_TURBO)==C_VOID&&generated_card(G_DISTRACTION)==-1);
+    CHECK(generated_card(NULL,bt.burnt[0])==G_SHIV+UPGRADE&&generated_card(NULL,C_WILD_STRIKE)==C_WOUND);
+    CHECK(generated_card(NULL,D_TURBO)==C_VOID&&generated_card(NULL,G_DISTRACTION)==-1);
     battle_update(KEY_TOUCH,(touchPosition){302,77});
     CHECK(deckOpen&&browserKind==BURNT_PILE&&browserN==2&&glossaryOpen);
     glossary_draw(browserIds[0]);screen();art(SLATE,0,0,320,240);deck_draw();screen();

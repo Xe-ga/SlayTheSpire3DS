@@ -4,7 +4,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-root = Path('..')
+root = Path('..').resolve()
+if not (root/'desktop-1.0.jar').is_file() and (root.parent/'desktop-1.0.jar').is_file():
+    root = root.parent  # Project's DLC/<checkout> layout
 jar = zipfile.ZipFile(root/'desktop-1.0.jar')
 def read(name):
     p = root/name

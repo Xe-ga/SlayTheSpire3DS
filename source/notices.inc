@@ -19,6 +19,7 @@ static void reset_notices(void){
     nextNotice=nextWound=harm.n=0;
 }
 static const char *short_power(int icon){
+    if(icon>=HM_POW_adapt&&icon<=HM_POW_stun)return hermit_power_name(icon);
     switch(icon){
     case POW_firebreathing:return CARDS[C_FIRE_BREATHING].name;
     case POW_flameBarrier:return CARDS[C_FLAME_BARRIER].name;
@@ -56,12 +57,13 @@ static const char *short_power(int icon){
     }
 }
 static bool negative_power(int icon){
-    return icon==POW_hex||icon==POW_constricted||icon==POW_lessdraw||icon==POW_bias||icon==POW_lockon||icon==POW_weak||icon==POW_vulnerable||icon==POW_frail||
+    return icon==HM_POW_bruise||icon==HM_POW_horror||icon==HM_POW_hold_barred||icon==HM_POW_overwhelming_power||icon==HM_POW_stun||
+           icon==POW_hex||icon==POW_constricted||icon==POW_lessdraw||icon==POW_bias||icon==POW_lockon||icon==POW_weak||icon==POW_vulnerable||icon==POW_frail||
            icon==POW_poison||icon==POW_entangle||icon==POW_noDraw||
            icon==POW_confusion||icon==POW_choke||icon==POW_cExplosion||
            icon==POW_noBlock||icon==POW_wraithForm||icon==POW_shackle;
 }
-static void power_notice(int actor,int icon,int from,int to,bool proc){
+static void power_change(int actor,int icon,int from,int to,bool proc,const char *key){
     if(from==to&&!proc)return;
     if(icon==POW_modeShift||icon==POW_split||icon==POW_the_bomb)return;
     bool bad=negative_power(icon)?to>from:to<from;
@@ -71,6 +73,7 @@ static void power_notice(int actor,int icon,int from,int to,bool proc){
         if(tick!=lastPoison){sound(S_POISON);lastPoison=tick;}
     }
     const char*label=short_power(icon);
+    (void)key;
     if(icon==POW_artifact&&to<from){label="Отражено";bad=false;}
     int delay=0;
     for(int j=0;j<24;j++){
@@ -81,6 +84,9 @@ static void power_notice(int actor,int icon,int from,int to,bool proc){
     }
     if(delay>40)delay=40;
     notices[nextNotice++%24]=(Notice){actor,icon,to-from,-delay,!to,bad,proc,label};
+}
+static void power_notice(int actor,int icon,int from,int to,bool proc){
+    power_change(actor,icon,from,to,proc,NULL);
 }
 static void advance_notices(void){
     for(int i=0;i<MAX_ENEMIES;i++)if(fires[i].count&&++fires[i].age>=duration(31))fires[i].count=0;
@@ -178,11 +184,11 @@ static void battle_update(u32 k,touchPosition tp){
         Condition now[64];int n=conditions(e,now);
         for(int j=0;j<n;j++){
             int was=find_condition(old[i],count[i],now[j].key);
-            power_notice(i,now[j].icon,was,now[j].value,false);
+            power_change(i,now[j].icon,was,now[j].value,false,now[j].key);
         }
         for(int j=0;j<count[i];j++){
             Condition c=old[i][j];
-            if(!find_condition(now,n,c.key))power_notice(i,c.icon,c.value,0,false);
+            if(!find_condition(now,n,c.key))power_change(i,c.icon,c.value,0,false,c.key);
         }
     }
     if(after&&bt.cardsThisTurn>playedBefore)power_notice(0,POW_afterImage,0,after,true);

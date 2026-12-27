@@ -1,6 +1,8 @@
 #pragma once
 #include <stdbool.h>
 #include "art_ids.h"
+#include "hermit_art.h"
+bool images_load_hermit(const char *path);
 enum { FOE=24, HERO=30, DUNGEON, TITLE, NODE_ART, RELIC_ART=40,  };
 bool images_load(void);
 void images_free(void);
@@ -13,6 +15,13 @@ void paint(int id,float x,float y,float w,float h,float angle,unsigned color,flo
 void glyph_rot(int i,float x,float y,float scale,unsigned color,float angle,float alpha);
 void glyph(int i,float x,float y,float scale,unsigned color);
 void box(float x,float y,float w,float h,unsigned color,float alpha);
+#ifndef UI_TEST
+void compass_triangle(float x,float y,float x1,float y1,float x2,float y2,unsigned color,float opacity);
+#else
+static inline void compass_triangle(float x,float y,float x1,float y1,float x2,float y2,unsigned color,float opacity){
+    box(x,y,1,1,color,opacity);
+}
+#endif
 
 void sprite_fade(int id,float cx,float bottom,float w,float h,float alpha);
 #ifdef UI_TEST

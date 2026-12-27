@@ -12,9 +12,13 @@ record='--demo' in sys.argv or orbdemo
 tool='arm-none-eabi-'
 group_hits='--group-hits' in sys.argv
 tool_flags=['-DGROUP_HIT_TEST'] if group_hits else []
+slot5_test='--slot5' in sys.argv
+if slot5_test:
+    tool_flags.append('-DSLOT5_TEST')
 campaign='--campaign' in sys.argv
 elf='build/campaign27.elf' if campaign else 'build/scenes29.elf' if scenes else 'build/ui_test.elf'
 if group_hits:elf='build/group_hits.elf'
+if slot5_test:elf='build/slot5_test.elf'
 binary=elf[:-4]+'.bin'
 subprocess.run([tool+'gcc',*tool_flags,*(['-DDIM_SCENES'] if dimensions else []),*(['-DCAMPAIGN_TEST','-ffunction-sections','-Wl,--gc-sections','source/store.c'] if campaign else []),*(['-DSCENE_TEST'] if scenes else []),*(['-DORB_DEMO','-DTOUR'] if tour else ['-DORB_DEMO'] if orbdemo else ['-DRECORD_DEMO'] if record else []),'-Og' if '--quick' in sys.argv else '-O2','-marm','-march=armv6k','-mfloat-abi=soft','-nostartfiles',
     '-Wl,-Ttext=0x10000,-e,test','ui_test.c','source/layout.c','source/describe.c','source/battle.c','source/data.c','source/cards.c','source/monsters.c','-lm','--specs=nosys.specs','-o',elf],check=True)
@@ -36,7 +40,10 @@ cpu.reg_write(UC_ARM_REG_SP,0x1f00000)
 cpu.reg_write(UC_ARM_REG_LR,0xff0000)
 cpu.emu_start(addr,0xff0000,count=8000000000 if campaign else 4000000000)
 assert cpu.reg_read(UC_ARM_REG_PC)==0xff0000
-assert cpu.reg_read(UC_ARM_REG_R0)==0,('group_hit_checks.inc line' if group_hits else 'campaign27.inc line' if campaign else 'ui_test.c line',cpu.reg_read(UC_ARM_REG_R0))
+assert cpu.reg_read(UC_ARM_REG_R0)==0,('slot5/tests.inc line' if slot5_test else 'group_hit_checks.inc line' if group_hits else 'campaign27.inc line' if campaign else 'ui_test.c line',cpu.reg_read(UC_ARM_REG_R0))
+if slot5_test:
+    print('Hermit ARM: 5 unlock tiers (9 cards + 6 relics), A1, Neow 2 + 4 offers, locket swap, legacy preview run, stats, roster, 77 cards / 151 playable variants, 2 languages, center, waves, picks, rewards, shops OK')
+    sys.exit(0)
 if group_hits:
     print('ARM group-hit scenarios and navigation checks OK')
     sys.exit(0)

@@ -9,13 +9,13 @@ static struct {
 static int room_card(int lo,int hi,int rarity,const int *exclude,int n,int salt){
     int pool[CARD_TOTAL],count=0;
     for(int i=lo;i<hi;i++){
-        if(!pool_card(&run,i)||CARDS[i].rarity!=rarity)continue;
+        if(!pool_card(&run,i)||card_def(i)->rarity!=rarity)continue;
         int j=0;while(j<n&&BASE(exclude[j])!=i)j++;
         if(j==n)pool[count++]=i;
     }
     if(count)return pool[roll_at(run.floor,salt)%count];
     // Even an exhausted pool must not fall back to a locked first ID.
-    for(int i=lo;i<hi;i++)if(pool_card(&run,i)&&CARDS[i].rarity==rarity)return i;
+    for(int i=lo;i<hi;i++)if(pool_card(&run,i)&&card_def(i)->rarity==rarity)return i;
     return C_STRIKE;
 }
 static int neutral_offer(int *exclude,int n,int salt){

@@ -23,7 +23,10 @@ static void sub_draw(bool top){
         bool active=menuSel==i;
         int x=5+105*i,y=19+shift+(active?0:9);
         paint(SUB_PANEL,x,y,100,161,0,active?0xffe9b7:0x99bfd3,active?1:.82f);
-        fit_text(subTitles[3*group+i],NULL,0,x+4,y+15,(tl_box){92,22,10,15,1,1,TL_CENTER},active?AMBER:WHITE,true);
+        const char *caption=group?subTitles[3*group+i]:PATCH_TEXT.modes[i];
+        tl_box bounds={92,34,9,15,1,2,TL_CENTER};
+        tl_result label=fit_text(caption,NULL,0,0,0,bounds,WHITE,false);
+        fit_text(caption,NULL,0,x+4,y+23-label.height/2,bounds,active?AMBER:WHITE,true);
         art(SUB_standard+group*3+i,x+8,y+44,84,53);
         art(UI_RIM,x+6,y+42,88,58);
         if(active)art(PAD_A,x+39,y+108,22,22);
@@ -44,10 +47,15 @@ static void sub_input(u32 k,touchPosition p){
         menuSel=(menuSel+((k&(KEY_DLEFT|KEY_L))?2:1))%3;sound(S_HOVER);
     }
     if(tap&&p.py>=16&&p.py<195){
-        int i=clamp((p.px-5)/105,0,2);
-        if(i!=menuSel){menuSel=i;sound(S_HOVER);return;}
+        int i=clamp(((int)p.px-5)/105,0,2);
+        if(!in(p,5+105*i,19+(menuSel==i?0:9),100,161))return;
+        if(i!=menuSel){
+            menuSel=i;sound(S_HOVER);
+            if(overlay!=MODES)return;
+        }
     }else if(!(k&KEY_A)&&!(tap&&p.py>=195&&p.px>=167))return;
     if(overlay==MODES){
+        if(selectedSilent==4)selectedSilent=0;
         variant=menuSel;ascend=false;useSeed=variant==1;
         if(variant==2){customEditor=true;ruleIndex=seedLevel=digit=0;customRules=0;seedValue=mix(menuClock^day_number());change_menu(RULES);return;}
         if(variant==1)select_today();

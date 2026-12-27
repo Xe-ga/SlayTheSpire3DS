@@ -4,8 +4,22 @@ static u32 damage_color(float t){
 }
 // Animation recipes selected by the source card, then timed per actual hit.
 // Damage resolution stays independent of the rendering clock.
-enum Style { CUT,CROSS,CRUSH,FLARE,WAVE,BOLT,FANG,DRAIN,SHIELD_UP,AURA,BLOOD,DEBUFF_FX,CARDS_FX,VENOM,SPARK,LIGHT_IMPACT,HORIZONTAL,HEAVY,BEAM,SNOW,KNIVES,CLAW,PRISM,SHOUT,ADRENALINE };
+enum Style { CUT,CROSS,CRUSH,FLARE,WAVE,BOLT,FANG,DRAIN,SHIELD_UP,AURA,BLOOD,DEBUFF_FX,CARDS_FX,VENOM,SPARK,LIGHT_IMPACT,HORIZONTAL,HEAVY,BEAM,SNOW,KNIVES,CLAW,PRISM,SHOUT,ADRENALINE,GHOST_FIRE };
 static int style(int card){
+    if(slot5_card(card)){
+        const CardDef *def=card_def(card);
+        switch(BASE(card)){
+        case H_FromBeyond:case H_BlackWind:case H_CursedWeapon:case H_Enervate:
+        case H_Grudge:case H_FinalCanter:return GHOST_FIRE;
+        case H_Glare:case H_FlashPowder:return BOLT;
+        case H_MementoCard:case H_Feint:return DEBUFF_FX;
+        case H_Deadeye:case H_Roughhouse:case H_RoundhouseKick:case H_NoHoldsBarred:case H_Horror:return CRUSH;
+        case H_Purgatory:case H_Malice:case H_ImpendingDoom:case H_Shortfuse:return FLARE;
+        }
+        if(def->type==T_ATTACK)return LIGHT_IMPACT;
+        if(def->block)return SHIELD_UP;
+        return def->type==T_POWER?AURA:CARDS_FX;
+    }
     switch(card){
     case W_BOWLING_BASH:case W_CRUSH_JOINTS:case W_FLURRY_OF_BLOWS:case W_FOLLOW_UP:
     case W_SASH_WHIP:case W_WHEEL_KICK:case W_WALLOP:case W_SMITE:case W_TALK_TO_THE_HAND:return CRUSH;
@@ -65,7 +79,7 @@ static int style(int card){
     case C_HEMOKINESIS:case C_OFFERING:case C_BLOODLETTING:case C_BLOOD_FOR_BLOOD:return BLOOD;
     case C_DISARM:case C_SPOT_WEAKNESS:return DEBUFF_FX;
     case C_WARCRY:case C_DUAL_WIELD:case C_BURNING_PACT:case C_EXHUME:case C_BATTLE_TRANCE:case C_HAVOC:return CARDS_FX;
-    default:return CARDS[card].type==T_ATTACK?CUT:CARDS[card].block||card==C_ENTRENCH?SHIELD_UP:CARDS[card].type==T_POWER?AURA:SPARK;
+    default:return card_def(card)->type==T_ATTACK?CUT:card_def(card)->block||card==C_ENTRENCH?SHIELD_UP:card_def(card)->type==T_POWER?AURA:SPARK;
     }
 }
 // Drive the accents from resolved actions, including potion and turn-start changes.
@@ -95,22 +109,47 @@ static void stance_light(int x){
     if(age<1)for(int j=-1;j<=1;j+=2)
         paint(FX_combat_streak,x-36+j*(26+31*age),161-67*age,72,7,-1.57f+j*.27f,tint,pulse);
 }
+// FlashAtkImgEffect and the Hermit sound patch use separate event IDs.
+static int hermit_cue(int card,int wave){
+    switch(card){
+    case H_Strike_Hermit:case H_SprayPray:return S_HM_GUN3;
+    case H_TrackingShot:return wave>1?S_HM_GUN:S_HM_GUN3;
+    case H_Ricochet:return wave?S_HM_GUN3:S_HM_GUN2;
+    case H_Desperado:case H_Headshot:case H_WideOpen:case H_CalledShot:
+    case H_Misfire:case H_Roulette:case H_Showdown:return S_HM_GUN2;
+    case H_Snapshot:case H_HighCaliber:case H_GoldenBullet:case H_Magnum:return S_HM_GUN;
+    case H_FullyLoaded:return S_HM_RELOAD;
+    case H_Maintenance:return S_UPGRADE;
+    }
+    switch(style(card)){
+    case GHOST_FIRE:case FLARE:return S_IGNITE;
+    case BOLT:return S_LIGHTNING;
+    case LIGHT_IMPACT:case CRUSH:return S_IMPACT;
+    case SHIELD_UP:return S_GUARD;
+    case AURA:return S_BUFF;
+    case DEBUFF_FX:return S_DEBUFF;
+    default:return S_CARD;
+    }
+}
 static bool cardBurns;
 static void start_fx(void){
     waveAge=0;waveTimer=duration(14);
     if(bt.waves&&BASE(bt.waveCard)==G_BOUNCING_FLASK)waveTimer=flaskSpan=duration(32);
     int first=style(BASE(played));
     int key=BASE(played);
-    sound(key==C_FLAME_BARRIER?S_BARRIER:key==C_RAGE?S_RAGE:first==KNIVES?S_DAGGER:
+    if(key==H_Roulette||key==H_FullyLoaded)sound(S_HM_SPIN);
+    // A queued wave supplies its own impact cue when it lands.
+    if(!(slot5_card(key)&&bt.waves&&!bt.hitCount))sound(slot5_card(key)?hermit_cue(key,0):
+        key==C_FLAME_BARRIER?S_BARRIER:key==C_RAGE?S_RAGE:first==KNIVES?S_DAGGER:
         first==FLARE&&key!=D_MELTER?S_IGNITE:first==SNOW?S_ICE1:first==BOLT?S_LIGHTNING:first==SHIELD_UP?S_GUARD:first==CRUSH||first==LIGHT_IMPACT||first==BEAM?S_IMPACT:
         first==AURA||first==SPARK||first==ADRENALINE||first==PRISM?S_BUFF:first==DEBUFF_FX||first==SHOUT?S_DEBUFF:first==CARDS_FX?S_CARD:S_CUT);
     int n=bt.hitCount;
     if(!n&&!pending_strikes(&bt)&&!(run.silent==2&&style(BASE(played))==BOLT)){
         int card=BASE(played);
-        n=CARDS[card].all?bt.eN:1;
+        n=card_def(card)->all?bt.eN:1;
         for(int i=0;i<n;i++){
             bt.hitCard[i]=card;bt.hitDamage[i]=0;
-            bt.hitTarget[i]=CARDS[card].all?i:CARDS[card].targeted?target:-1;
+            bt.hitTarget[i]=card_def(card)->all?i:card_def(card)->targeted?target:-1;
         }
         bt.hitCount=n;
     }
@@ -175,7 +214,21 @@ static void card_fx_layer(int heroX,bool fading){
         float k=softFx?.48f:1.f;
         float u=clamp((age-2)/21.f,0,1),peak=fmaxf(0,sinf(3.14159f*sqrtf(u)))*k;
         float scale=.62f+.43f*(1-(1-u)*(1-u));
-        if(id>=W_ALPHA&&kind!=SHIELD_UP&&kind!=FLARE)color=0xe7aeff;
+        if(id>=W_ALPHA&&!slot5_card(id)&&kind!=SHIELD_UP&&kind!=FLARE)color=0xe7aeff;
+        if(kind==GHOST_FIRE){
+            float w=72*scale,h=w*192.f/199.f;
+            color=0x84ffce;
+            paint(HM_GHOSTFIRE,x-w*.5f,y-h*.5f-q*10,w,h,.15f*sinf(i*1.3f),WHITE,f*k);
+        }
+        if(id==H_Purgatory){
+            color=0x66ffb4;
+            if(!i)for(int j=0;j<(softFx?3:7);j++){
+                float v=clamp((age-j%3*3)/33.f,0,1);
+                float px=111+((j*111)%294),s=53+23*sinf(v*3.14159f);
+                paint(FX_attack_fire,px-s*.5f,179-v*85,s,s,0,color,k*sinf(v*3.14159f));
+            }
+        }
+        if(id==H_Maintenance)paint(FX_shineLines,x-49,y-49,98,98,q*.42f,0xffe779,peak);
         if(id==D_METEOR_STRIKE){
             float a=clamp(age/12.f,0,1);
             for(int j=0;j<(softFx?2:5);j++){
@@ -355,7 +408,7 @@ static void card_fx_layer(int heroX,bool fading){
                 if(kind==CROSS&&id!=G_GLASS_KNIFE)paint(FX_attack_slash2,x-56,y-42,112,84,1.57f,0xff897b,peak);
             }
         }
-        if(kind==FLARE)paint(FX_attack_fire,x-51,y-54,102,103,0,0xffcc85,peak);
+        if(kind==FLARE)paint(FX_attack_fire,x-51,y-54,102,103,0,id==H_Purgatory?color:0xffcc85,peak);
         if(kind==DEBUFF_FX)paint(VFX_WEB,x-35,y-35,70,70,q*.3f,color,f);
         if(kind==CARDS_FX)for(int j=-1;j<=1;j++)paint(DRAW,x-12+j*q*38,y-50*q,24,30,j*.5f,0xfff0af,f);
         if(kind==AURA||kind==SPARK){
@@ -367,7 +420,7 @@ static void card_fx_layer(int heroX,bool fading){
             float xx=x+dx*travel*57,yy=y+dy*travel*52+35*q*q-18*q;
             if(kind==DRAIN){xx+=(heroX-x)*q;yy-=34*f;}
             if(kind==FLARE||kind==AURA||kind==BLOOD){xx=x+dx*34;yy=y+dy*16-57*q;}
-            if(kind==FLARE)paint(FX_combat_flame4+(age/6+j)%3,xx-8,yy-16,16,32,0,0xffbc7a,f*k);
+            if(kind==FLARE)paint(FX_combat_flame4+(age/6+j)%3,xx-8,yy-16,16,32,0,id==H_Purgatory?color:0xffbc7a,f*k);
             else if((kind==CUT||kind==CROSS)&&age>=5){
                 float r=clamp((age-5)/17.f,0,1);
                 paint(FX_combat_strikeLine2,x+dx*51*r-10,y+dy*39*r-2,21,4,a,j%2?0xff2520:0xffc22e,1-r*r);

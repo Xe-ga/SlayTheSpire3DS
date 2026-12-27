@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include "sound.h"
 #include "sfx_index.h"
+#include "../build/hermit_sfx.h"
+extern FILE *hermit_audio_file(void);
 static ndspWaveBuf waves[S_COUNT];
 static bool ready;
 // Leave the original cues on their own channels. Orb tails can overlap,
@@ -105,12 +107,16 @@ static bool evict_clip(void){
 static bool clip_ready(int id){
     stamp[id]=++sequence;
     if(waves[id].nsamples)return true;
-    u32 n=clipOffsets[id+1]-clipOffsets[id]-4,len;
-    if(!clips||fseek(clips,clipOffsets[id],SEEK_SET)||fread(&len,4,1,clips)!=1||n!=len)return false;
+    bool extra=id>=S_HM_GUN;
+    FILE *src=extra?hermit_audio_file():clips;
+    const u32 *index=extra?hmClipOffsets:clipOffsets;
+    int k=extra?id-S_HM_GUN:id;
+    u32 n=index[k+1]-index[k]-4,len;
+    if(!src||fseek(src,index[k],SEEK_SET)||fread(&len,4,1,src)!=1||n!=len)return false;
     while(clipBytes+n>CLIP_LIMIT)if(!evict_clip())return false;
     s16 *pcm;
     while(!(pcm=linearAlloc(n)))if(!evict_clip())return false;
-    if(fread(pcm,1,n,clips)!=n){linearFree(pcm);return false;}
+    if(fread(pcm,1,n,src)!=n){linearFree(pcm);return false;}
     DSP_FlushDataCache(pcm,n);
     waves[id]=(ndspWaveBuf){.data_pcm16=pcm,.nsamples=n/2};
     clipBytes+=n;

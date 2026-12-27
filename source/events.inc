@@ -3,6 +3,8 @@
 #include "event_ids.h"
 static const char *eventName[]={"Большая рыба","Священник","Сияющий свет","Лужа слизи","Живая стена","Куча хлама","Очищение","Преображение","Алтарь улучшения","Дар Неоу","Назад к основам","Попрошайка","Рыцарский турнир","Забытый алтарь","Бандиты в масках","Золотое крыло","Дубликатор","Лаборатория","Женщина в синем","Библиотека","Падение","Голова моаи","Лабиринт","Тайная сфера","Портал","Золотой идол","Золотой алтарь","Мавзолей","Красная маска","Божественный фонтан","Духи костра","Гнездо","Умоляющий бродяга","Совмещай и забирай!", "Колесо перемен", "З-з-з-з-змей", "Грибы", "Зловещая кузница", "Мёртвый странник", "Всеведущий череп", "Камень ощущений", "Мы снова встретились!", "Дизайнер Шпиль-ка", "Колизей", "Н'лот", "Торговец лицами", "Совет призраков", "Вампиры(?)", "Усилитель", "Проклятый фолиант", "Расцвет сознания", "Заметка для себя"};
 static int eventId,eventSel,tries,goopGold;
+static int previewId=-1;
+static bool previewUpgrade;
 static char options[4][512];
 static int optionCount,fallPick[3];
 static unsigned neowStart,roomTick;
@@ -42,6 +44,7 @@ static bool event_relic(void){
 #include "side_rooms.inc"
 #include "event_labels.inc"
 static void begin_event(bool intro){
+    previewId=-1;mode=0;
     previewMap=false;
     roomStep=0;roomTick=tick;answerOverride=-1;skullReturn=deadReturn=false;
     obtainedId=-1;eventPending=resultPage=false;storyPage=storyField=0;storyPages=1;pickedCard=-1;
@@ -84,7 +87,40 @@ static void begin_event(bool intro){
 }
 #include "room_dialog.inc"
 static int option_top(void){return 44+(4-optionCount)*17;}
+// Only reveal deterministic, visible choices. No rerolls and no prediction of traps.
+static int event_preview(void){
+    int i=eventSel;
+    if(resultPage||i<0||i>=optionCount||optionLocked[i])return -1;
+    switch(eventId){
+    case FALLING:return roomStep&&i<3&&(unsigned)fallPick[i]<run.deckN?DECK_OF(&run)[fallPick[i]]:-1;
+    case NOTE:return roomStep&&!i?noteCard:-1;
+    case GHOSTS:return !i?egg(&run,S_APPARITION):-1;
+    case VAMPIRES:return i<optionCount-1?egg(&run,S_BITE):-1;
+    case AUGMENTER:return !i?egg(&run,S_JAX):-1;
+    case NEST:return roomStep&&i?egg(&run,S_RITUAL_DAGGER):-1;
+    case WINDING:return !roomStep?-1:!i?egg(&run,C_MADNESS):i<optionCount-1?K_WRITHE:-1;
+    case GOLD_SHRINE:return i==1?K_REGRET:-1;
+    case VAGRANT:return i==1?K_SHAME:-1;
+    case SERPENT:return !i?K_DOUBT:-1;
+    case SHROOMS:return i==1?K_PARASITE:-1;
+    case DARK_FORGE:return i==1?K_PAIN:-1;
+    case IDOL:return idolTrap&&i==2?K_INJURY:-1;
+    case ALTAR:return i==1?K_DECAY:-1;
+    case BLOOM:return i==2?(run.floor<=6?K_NORMALITY:K_DOUBT):-1;
+    default:return -1;
+    }
+}
 static void event_draw(bool top){
+    if(mode==2&&!top){details();return;}
+    if(previewId>=0){
+        if(top){if(previewUpgrade)compare_draw(previewId);else glossary_draw(previewId);}
+        else{
+            card_face(NULL,previewId,101,15,118,166,0);
+            button(9,192,140,43,"B   Назад",false);
+            if(upgradable(previewId))keyed_button(156,192,155,43,'Y',previewUpgrade?"Подробнее":"Улучшение",true);
+        }
+        return;
+    }
     if(previewMap){map_layer(top);return;}
     if((eventId==MATCH_GAME||eventId==WHEEL_GAME)&&mini_draw(top))return;
     if(!resultPage&&labelsLang!=uiLang)event_options();
@@ -182,7 +218,11 @@ static void event_draw(bool top){
         button(57,181,206,48,"A   К карте",true);
         return;
     }
-    center(160,11,18,AMBER,eventId==NEOW?"Дар Неоу":"Ваш выбор");
+    int left=storyPages>1&&eventId!=NEOW?55:2;
+    if(left==55)button(55,3,70,34,"Колода",false);
+    else keyed_button(left,3,96,34,'L',"Колода",false);
+    button(126,3,80,34,"X  Вещи",false);
+    if(event_preview()>=0)keyed_button(210,3,left>2?55:107,34,'Y',left>2?"":"Подробнее",true);
     if(eventId==NEOW&&neowPhase!=NEOW_GRANTED)keyed_button(222,2,96,36,'Y',"Карта",false);
     for(int i=0;i<optionCount;i++){
         bool active=eventSel==i;
@@ -197,6 +237,12 @@ static void event_draw(bool top){
     }
 }
 static void event_update(u32 k,touchPosition p){
+    if(mode==2){map_items(k,p);return;}
+    if(previewId>=0){
+        if((k&KEY_B)||((k&KEY_TOUCH)&&in(p,9,192,140,43)))previewId=-1;
+        else if(upgradable(previewId)&&((k&KEY_Y)||((k&KEY_TOUCH)&&in(p,156,192,155,43))))previewUpgrade=!previewUpgrade;
+        return;
+    }
     // Read-only route preview. Never call enter_map, take_node or save_run here.
     if(previewMap){
         if(close_map_view(k,p))previewMap=false;
@@ -208,6 +254,21 @@ static void event_update(u32 k,touchPosition p){
     }
     if((eventId==MATCH_GAME||eventId==WHEEL_GAME)&&mini_input(k,p))return;
     if(!resultPage&&labelsLang!=uiLang)event_options();
+    if(!resultPage&&room_dialog()&&(k&(KEY_SELECT|KEY_X))){
+        if(k&KEY_X)open_items();else open_browser(MASTER);
+        return;
+    }
+    if(!resultPage&&!room_dialog()){
+        bool paged=storyPages>1&&eventId!=NEOW;
+        bool tap=(k&KEY_TOUCH)&&p.py>=3&&p.py<37;
+        if((k&KEY_X)||(tap&&p.px>=126&&p.px<206)){open_items();return;}
+        if((k&KEY_SELECT)||(!paged&&(k&KEY_L))||(tap&&p.px>=(paged?55:2)&&p.px<(paged?125:98))){
+            open_browser(MASTER);return;
+        }
+        if(((k&KEY_Y)||(tap&&p.px>=210&&p.px<(paged?265:317)))&&event_preview()>=0){
+            previewId=event_preview();previewUpgrade=false;return;
+        }
+    }
     if(eventId!=NEOW&&storyPages>1){
         bool left=(k&KEY_L)||((k&KEY_TOUCH)&&in(p,4,4,room_dialog()?38:50,room_dialog()?136:34));
         bool right=(k&KEY_R)||((k&KEY_TOUCH)&&in(p,room_dialog()?278:266,4,room_dialog()?38:50,room_dialog()?136:34));
