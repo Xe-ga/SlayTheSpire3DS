@@ -26,7 +26,7 @@
     r.dimFlags=DIM_PENDING;r.coinBefore=9;CHECK(!dim_settle(&r,9)&&!r.dimFlags);
     selectedSilent=0;variant=2;useSeed=true;customRules=0;seedValue=0x3D3D3D03u;new_run();
     for(int i=I_DimensionalCoin;i<I_END;i++){
-        CHECK(has_relic(&run,i)&&!pool_relic(&run,i));
+        CHECK(has_relic(&run,i)==(i<=I_DimensionalRest)&&!pool_relic(&run,i));
     }
     CHECK(run.relicN==4&&run.variant==2&&run.dimReward);
     bool included[CARD_TOTAL]={0};
@@ -62,7 +62,7 @@
     CHECK(!coin_complete(0)&&run.gold==before+25&&!coin_available());
     // Simulate reloading the room's pre-entry snapshot.
     run.gold=before;begin_shop();CHECK(run.gold==before+25&&!coin_available());
-    leave_rewards();merchant_update(KEY_A,tapCoin);CHECK(run.gold==before+25&&!coin_available());
+    leave_rewards();map_update(KEY_B,tapCoin);CHECK(st==ST_REWARD&&shop&&run.gold==before+25&&!coin_available());
     dim_clear_room(&run);CHECK(run.dimReward&&!run.dimFlags);
     begin_shop();coinBusy=true;coinJob.expected=0;coinJob.balance=2;coinJob.attempted=false;
     CHECK(coin_complete(0)&&coin_available()&&run.gold==before+25);

@@ -15,6 +15,53 @@ static int route27(int f,int from){
     return 0;
 }
 static int through27(void){
+    // Reload a real two-slot checkpoint, including the second Prayer Wheel group
+    // and a deck large enough to use the extended wire representation.
+    for(int big=0;big<2;big++){
+        touchPosition tap={0};
+        run_new(&run);run.floor=1;eventPending=campReward=false;
+        if(big){
+            CHECK(deck_reserve(&run,400));
+            for(int i=run.deckN;i<400;i++)DECK_OF(&run)[i]=C_STRIKE;
+            run.deckN=400;
+        }
+        reset_page(LIST,"test");combatLoot=true;give(GOODS_GOLD,23);
+        battle_cards(ROOM_NORMAL,0);battle_cards(ROOM_NORMAL,1);
+        int gold=run.gold;reward_update(KEY_A,tap);
+        cursor=2;reward_update(KEY_A,tap);reward_update(KEY_DRIGHT,tap);
+        int expected=reward[1];reward_update(KEY_R,tap);
+        CHECK(st==ST_MAP&&saved&&unclaimed&&pendingRewards.sold==1&&pendingRewards.focus==2);
+        memset(loot,0,sizeof loot);memset(drafts,0,sizeof drafts);
+        pendingRewards=(PendingRewards){0};deck_release(&run);heldRun=unclaimed=false;
+        CHECK(load_checkpoint(&run,&pendingRewards)&&run.gold==gold+23);
+        st=ST_TITLE;continue_run();CHECK(st==ST_MAP&&unclaimed);
+        map_update(KEY_B,tap);CHECK(page==CARDS_PICK&&st==ST_REWARD&&rewardSel==1&&reward[1]==expected&&loot[0].sold);
+        reward_update(KEY_A,tap);CHECK(loot[2].sold&&run.gold==gold+23);
+        reward_update(KEY_B,tap);CHECK(st==ST_MAP&&unclaimed&&pendingRewards.sold==5&&saved);
+        PendingRewards broken=pendingRewards;broken.sizes[0]=255;CHECK(!valid_rewards(&run,&broken));
+        broken=pendingRewards;broken.id[1]=3;CHECK(!valid_rewards(&run,&broken));
+        run.resumeLane=mapSel+1;CHECK(save_run(&run));deck_release(&run);
+        CHECK(load_checkpoint(&run,&pendingRewards)&&!pendingRewards.tag&&run.resumeLane);
+        deck_release(&run);clear_run();pendingRewards=(PendingRewards){0};unclaimed=false;
+    }
+    {
+        touchPosition tap={0};
+        run_new(&run);run.floor=1;run.gold=500;begin_shop();
+        cursor=2;reward_update(KEY_A,tap);CHECK(merchant.stock[2].sold);
+        int coins=run.gold;Shop before=merchant;
+        reward_update(KEY_B,tap);CHECK(st==ST_MAP&&unclaimed&&saved);
+        PendingRewards invalid=pendingRewards;invalid.shopCursor=14;CHECK(!valid_rewards(&run,&invalid));
+        invalid=pendingRewards;invalid.stockId[7]=I_END;CHECK(!valid_rewards(&run,&invalid));
+        merchant=(Shop){0};pendingRewards=(PendingRewards){0};deck_release(&run);heldRun=unclaimed=false;
+        CHECK(load_checkpoint(&run,&pendingRewards)&&pendingRewards.tag==STORE_TAG);
+        st=ST_TITLE;continue_run();CHECK(st==ST_MAP&&unclaimed);
+        map_update(KEY_B,tap);CHECK(shop&&st==ST_REWARD&&cursor==2&&merchant.stock[2].sold&&run.gold==coins);
+        for(int j=0;j<14;j++)CHECK(merchant.stock[j].id==before.stock[j].id&&merchant.stock[j].price==before.stock[j].price);
+        reward_update(KEY_B,tap);CHECK(st==ST_MAP&&unclaimed);
+        map_update(KEY_A,tap);while(stamp)map_update(0,tap);
+        CHECK(!unclaimed&&!pendingRewards.tag);
+        deck_release(&run);clear_run();
+    }
     journal.level[0]=journal.level[1]=journal.level[2]=1;
     touchPosition p={0};
     Run copy;
@@ -90,8 +137,8 @@ static int through27(void){
             chest_update((run.seenEvents&SAPPHIRE)?KEY_A:KEY_X,p);
         }else if(st==ST_MERCHANT){
             merchant_update(KEY_A,p);CHECK(st==ST_REWARD&&shop);
-            reward_update(KEY_B,p);merchant_update(KEY_B,p);CHECK(st==ST_MERCHANT&&leaveShop);merchant_update(KEY_A,p);
-        }else if(st==ST_REWARD)reward_update(KEY_B,p);
+            reward_update(KEY_B,p);CHECK(st==ST_MAP&&unclaimed&&pendingRewards.tag==STORE_TAG);
+        }else if(st==ST_REWARD)reward_update(skipBoss?KEY_A:KEY_B,p);
         else return __LINE__;
     }
     CHECK(nodes==52&&loadCount==54&&fights>12&&bosses==5&&heartTurns>=4);

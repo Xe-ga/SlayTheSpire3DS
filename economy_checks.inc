@@ -48,6 +48,7 @@
     for(int i=1;i<P_END;i++){
         RESET();r.potions[0]=i;b.hand[b.handN++]=C_STRIKE;b.disc[b.discN++]=C_DEFEND;
         if(i==P_FairyPotion){CHECK(!drink(&b,0,0));take_player_damage(&b,100);CHECK(b.p.hp==24&&!r.potions[0]);continue;}
+        if(i==P_Eclipse){CHECK(!drink(&b,0,0));exhaust_card(&b,C_STRIKE);}
         CHECK(drink(&b,0,0));if(i!=P_EntropicBrew)CHECK(!r.potions[0]);
         int guard=0;while(b.pick){CHECK(++guard<20&&choose_card(&b,0));}
     }

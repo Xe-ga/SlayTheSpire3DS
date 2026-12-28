@@ -13,7 +13,10 @@ static void pile_flight(int id,int to){
         else if(flights[i].age<=0)delay++;
     }
     if(to>=TO_TOSS){
-        deals[slot].span=0;
+        // toss() just removed this slot. Keep pending deals attached to their
+        // cards when a discard choice shifts everything to the left.
+        memmove(deals+slot,deals+slot+1,(MAX_HAND-slot-1)*sizeof *deals);
+        deals[MAX_HAND-1].span=0;
         if(available<0)return;
         flights[available]=(PileFlight){id,-delay*duration(3),duration(23),
             clamp(handX[slot],36,284),clamp(handY[slot],82,160),handTilt[slot]};

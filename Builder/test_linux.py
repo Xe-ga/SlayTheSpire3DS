@@ -51,6 +51,7 @@ class LinuxTests(unittest.TestCase):
     def test_converter(self):
         builder = self.root / "builder.exe"
         with zipfile.ZipFile(builder, "w") as archive:
+            archive.writestr("app/StS3D.rsf", "  RemasterVersion: 3")
             for name in ("app/files.json", "app/port.elf", "app/build/rigs/RigSampler.class",
                          "app/../outside", "tools/runtime/python.exe"):
                 archive.writestr(name, b"fixture")
@@ -60,6 +61,7 @@ class LinuxTests(unittest.TestCase):
         with patch.object(linux, "BUILDER_HASH", linux.digest(builder)):
             app = linux.unpack(builder, self.root)
         self.assertTrue((app / "pipeline.py").exists())
+        self.assertEqual((app / "StS3D.rsf").read_text(), "  RemasterVersion: 3")
         self.assertFalse((self.root / "tools").exists())
         self.assertFalse((self.root / "outside").exists())
 

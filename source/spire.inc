@@ -53,7 +53,7 @@ static void spire_update(u32 k,touchPosition p){
         }
         return;
     }
-    if(spire.phase==HEART_HIT&&t==19)sound(run.silent==2?S_THUNDER:S_CUT);
+    if(spire.phase==HEART_HIT&&t==19)sound(slot5_run(&run)?S_HM_GUN2:run.silent==2?S_THUNDER:S_CUT);
     if(spire.phase<HEART_DOOR&&t%96==0)sound(S_PULSE);
     if(!spire_can_advance()||!((k&KEY_A)||((k&KEY_TOUCH)&&in(p,30,189,260,42))))return;
     if(spire.phase==HEART_DAZE&&!spire.passage)spire.phase=HEART_FALL;
@@ -97,12 +97,13 @@ static void spire_stage(void){
         int d=t-20;
         paint(GLOW,159,y-187,247,223,0,0xc42158,.18f+.13f*pulseGlow);
         actor(HEART_BOSS,282+(hit&&d>=0&&d<15?4*sinf(d*1.4f):0),y,135,161,1);
-        if(fall&&t>=26)paint(run.silent==3?FALLEN3:FALLEN0+run.silent,x-41,157,96,32,0,0xffffff,1);
+        if(fall&&t>=26)paint(slot5_run(&run)?HM_FALLEN:run.silent==3?FALLEN3:FALLEN0+run.silent,x-41-(slot5_run(&run)?27:0),157-(slot5_run(&run)?117:0),slot5_run(&run)?152:96,slot5_run(&run)?152:32,0,0xffffff,1);
         else if(rise<1)actor(6,x+(hit?49*thrust(d):0),185,run.silent?75:96,run.silent?72:73,0);
         if(hit&&d>=0&&d<70){
             float alpha=1-ease01(d/20.f);
             paint(GLOW,178,-3,210,205,0,0xff9376,alpha);
-            paint(FX_attack_slash_heavy,207,38,142,121,0,0xffffff,alpha);
+            if(slot5_run(&run))paint(FX_attack_blunt_light,228,43,108,108,0,WHITE,alpha);
+            else paint(FX_attack_slash_heavy,207,38,142,121,0,0xffffff,alpha);
             if(d<49)center(282,89-31*ease01(d/49.f),26,0xff685d,"%d",spire.score);
         }
         if(fall)box(0,0,400,240,0x08060e,.88f*ease01(t/26.f)*(1-ease01((t-26)/22.f))+.32f*ease01(t/42.f));

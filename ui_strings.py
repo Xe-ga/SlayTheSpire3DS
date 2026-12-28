@@ -11,7 +11,8 @@ def pairs(blob):
     return [ast.literal_eval('('+a+','+b+')') for a,b in re.findall(r'\{\s*("(?:[^"\\]|\\.)+"),\s*("(?:[^"\\]|\\.)*")',blob)]
 cards=pairs(source('catalog.inc'))
 relics,potions=(source('data.c').split('const RelicDef RELICS[]=')[1].split('#include "items.inc"')[0]+source('items.inc')).split('const PotionDef')
-relics,potions=pairs(relics),pairs(potions)
+# The optional pack has its own bilingual table, separate from 25 base languages.
+relics,potions=(pairs(items.split('// Hermit pack')[0]) for items in (relics,potions))
 enemies=re.findall(r'\{\s*"([^"]+)"',source('data.c').split("const EnemyDef ENEMIES[]=")[1]+source('beyond_defs.inc')+source('city_defs.inc'))
 def strings():
     seen=set()

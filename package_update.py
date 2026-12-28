@@ -12,7 +12,7 @@ import subprocess
 
 BASE = 0x000400000F53D100
 PATCH = 0x0004000E0F53D100
-VERSION = (1, 0, 3)
+VERSION = (1, 0, 4)
 VERSION_TEXT = '.'.join(map(str, VERSION))
 NAME = f'StS3D-{VERSION_TEXT}-Update.cia'
 
@@ -70,6 +70,7 @@ def main():
     assert f'StS3D {VERSION_TEXT} update ready'.encode() in code
     assert b'sdmc:/3ds/StS3D-Polish0922' in code
     rsf = Path('StS3D.rsf').read_text(encoding='utf8')
+    # The update has its own remaster revision, separate from the base installer.
     assert f'RemasterVersion: {VERSION[2]}' in rsf
     # The base game supplies RomFS and the HOME Menu banner.
     for old, new in [('Category: Application', 'Category: Patch\n  TargetCategory: Application'),

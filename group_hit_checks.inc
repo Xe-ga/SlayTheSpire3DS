@@ -1,3 +1,162 @@
+// Community #6 and #7. Simulated encounters, not the players' original saves.
+{
+    touchPosition p={0};
+    const int actions[]={C_DEFEND,C_STRIKE,C_BASH,C_CLEAVE,G_DAGGER_SPRAY};
+    for(int i=0;i<5;i++)for(int touch=0;touch<2;touch++){
+        bool silent=i==4;
+        if(silent)run_silent(&run);else run_new(&run);
+        run.floor=3;run.seed=38;start_battle(ROOM_NORMAL);intro=0;
+        bt.eN=silent?3:2;
+        for(int j=0;j<bt.eN;j++){
+            init_enemy(&bt,bt.e+j,GREEN_LOUSE,0);
+            bt.e[j].f.hp=bt.e[j].f.maxhp=12+j*2;
+            bt.e[j].curl=6;
+        }
+        bt.energy=3;bt.handN=5;
+        for(int j=0;j<bt.handN;j++)bt.hand[j]=silent?G_DEFEND:C_DEFEND;
+        sel=2;target=0;bt.hand[sel]=actions[i];
+        for(int f=0;f<96;f++){
+            tick++;if(pulse)pulse--;if(impact)impact--;
+            if(touch){
+                if(!f)grab_card(sel,(touchPosition){160,150});
+                heldKeys=f<16?KEY_TOUCH:0;
+                battle_update(0,(touchPosition){160,43});
+            }else battle_update(f==0||f==2?KEY_A:0,p);
+            out=(Cmd*)0x200000;
+            battle_draw_top();screen();battle_draw_bot();
+            CHECK(out-(volatile Cmd*)0x200000<2048);
+        }
+        CHECK(bt.cardsThisTurn==1&&bt.handN==4&&!intentN&&!cardReady&&!pending_strikes(&bt)&&!drag_live());
+        int hurt=0;for(int j=0;j<bt.eN;j++){
+            if(bt.e[j].f.hp<bt.e[j].f.maxhp){
+                hurt++;
+                CHECK(!bt.e[j].curl);
+            }
+        }
+        CHECK(hurt==(i==0?0:i<3?1:bt.eN));
+        if(i==0)CHECK(bt.p.block==5);
+    }
+    out=(Cmd*)0x200000;
+}
+// Community update. Synthetic setups isolate actions without using a device wallet.
+{
+    touchPosition p={0};
+    for(int scene=0;scene<7;scene++){
+        run_silent(&run);start_battle(ROOM_NORMAL);intro=0;
+        bt.eN=3;
+        for(int j=0;j<3;j++){init_enemy(&bt,bt.e+j,0,0);bt.e[j].f.hp=bt.e[j].f.maxhp=40;}
+        bt.energy=3;bt.handN=3;bt.hand[1]=G_DEFEND;bt.hand[2]=G_STRIKE;
+        bt.drawN=6;bt.discN=0;bt.paced=true;
+        for(int j=0;j<6;j++)DRAW_OF(&bt)[j]=j==5?G_SLICE:G_BACKFLIP;
+        int id=(int[]){G_DAGGER_SPRAY,G_DAGGER_THROW,G_ACROBATICS,upgraded(G_PREPARED),G_CALCULATED_GAMBLE,G_SURVIVOR,G_MASTERFUL_STAB}[scene];
+        bt.hand[0]=id;
+        if(scene==5)bt.hand[1]=G_REFLEX;
+        if(scene==6){
+            run.potions[0]=P_FairyPotion;bt.p.hp=7;
+            for(int i=0;i<7;i++)take_player_damage(&bt,1);
+            CHECK(run.potions[0]==0&&bt.p.hp==21&&card_cost(&bt,id)==7);
+            CHECK(!play_card(&bt,0,0)&&bt.energy==3&&bt.handN==3);
+            bt.energy=7;
+        }
+        CHECK(play_card(&bt,0,0));
+        if(scene==0){
+            CHECK(pending_strikes(&bt));advance_strike(&bt);
+            for(int j=0;j<3;j++)CHECK(bt.e[j].f.hp==36);
+            CHECK(pending_strikes(&bt));advance_strike(&bt);
+            for(int j=0;j<3;j++)CHECK(bt.e[j].f.hp==32);
+            CHECK(!pending_strikes(&bt));
+        }else if(scene<=3){
+            int n=scene==1?1:scene==2?3:2;
+            CHECK(bt.pick==PICK_DISCARD&&bt.handN==2+n&&bt.drawN==6-n&&option_card(&bt,2)==G_SLICE);
+            CHECK(choose_card(&bt,0));
+            if(scene==3){CHECK(bt.pick==PICK_DISCARD);CHECK(choose_card(&bt,0));}
+            CHECK(!bt.pick&&bt.handN==2+n-(scene==3?2:1)&&bt.hand[scene==3?0:1]==G_SLICE);
+            CHECK(deals[scene==3?0:1].id==G_SLICE);
+        }else if(scene==4){
+            CHECK(bt.discards==2&&bt.handN==2&&bt.hand[0]==G_SLICE&&bt.drawN==4&&bt.burntN==1);
+        }else if(scene==5){
+            CHECK(choose_card(&bt,0)&&!bt.pick&&bt.discards==1&&bt.handN==3&&bt.hand[1]==G_SLICE);
+        }else CHECK(!bt.energy&&bt.e[0].f.hp==28);
+    }
+    run_new(&run);run.floor=1;room=ROOM_NORMAL;eventPending=campReward=false;
+    take_relic(&run,I_QuestionCard);
+    reset_page(LIST,"test");combatLoot=true;give(GOODS_GOLD,12);battle_cards(ROOM_NORMAL,0);
+    int gold=run.gold,count=run.deckN;
+    CHECK(draftN[0]==4);
+    reward_update(KEY_A,p);CHECK(loot[0].sold&&run.gold==gold+12);
+    reward_update(KEY_B,p);CHECK(st==ST_MAP&&unclaimed);
+    map_update(KEY_B,p);CHECK(st==ST_REWARD&&!unclaimed&&cursor==1);
+    cursor=0;reward_update(KEY_A,p);CHECK(run.gold==gold+12);
+    cursor=1;reward_update(KEY_A,p);CHECK(page==CARDS_PICK&&pickN==4);
+    reward_update(KEY_L,p);CHECK(deckOpen);browser_update(KEY_B,p);CHECK(!deckOpen);
+    reward_update(KEY_DLEFT,p);CHECK(rewardSel==3);
+    int kept[4];memcpy(kept,reward,sizeof kept);
+    reward_update(KEY_R,p);CHECK(st==ST_MAP&&unclaimed&&pendingRewards.cardPage);
+    map_update(KEY_TOUCH,(touchPosition){156,219});
+    CHECK(st==ST_REWARD&&page==CARDS_PICK&&rewardSel==3&&pickN==4&&!memcmp(kept,reward,sizeof kept));
+    reward_update(KEY_TOUCH,(touchPosition){158,213});CHECK(st==ST_MAP&&unclaimed);
+    map_update(KEY_B,p);CHECK(st==ST_REWARD&&page==CARDS_PICK&&rewardSel==3&&run.gold==gold+12);
+    pickN=5;reward[4]=G_DEFEND;
+    reward_update(KEY_TOUCH,(touchPosition){306,92});CHECK(rewardSel==4&&page==CARDS_PICK);
+    reward_update(KEY_A,p);CHECK(run.deckN==count+1&&loot[1].sold);
+    reward_update(KEY_B,p);CHECK(st==ST_MAP&&!unclaimed);
+    chestRelic=I_Anchor;chestGold=25;chest_loot();CHECK(st==ST_REWARD&&lootN==2);
+    reward_update(KEY_A,p);CHECK(loot[0].sold&&run.gold==gold+37);
+    reward_update(KEY_TOUCH,(touchPosition){128,211});CHECK(st==ST_MAP&&unclaimed);
+    map_update(KEY_X,p);CHECK(mode==2);map_update(KEY_B,p);CHECK(!mode&&unclaimed);
+    map_update(KEY_B,p);CHECK(st==ST_REWARD&&cursor==1&&loot[0].sold&&loot[1].id==I_Anchor);
+    reward_update(KEY_A,p);reward_update(KEY_B,p);CHECK(st==ST_MAP&&!unclaimed&&has_relic(&run,I_Anchor));
+    run.act=1;reset_page(BOSS_ITEMS,"test");bossItems[0]=I_CursedKey;
+    reward_update(KEY_B,p);CHECK(skipBoss&&run.act==1);
+    reward_update(KEY_B,p);CHECK(!skipBoss&&page==BOSS_ITEMS);
+    reward_update(KEY_TOUCH,(touchPosition){44,216});CHECK(skipBoss);
+    reward_update(KEY_A,p);CHECK(st==ST_MAP&&run.act==2&&!has_relic(&run,I_CursedKey));
+    actTime=0;begin_event(false);eventId=GHOSTS;event_options();eventSel=0;
+    event_update(KEY_Y,p);CHECK(previewId==S_APPARITION);
+    event_update(KEY_Y,p);CHECK(previewUpgrade);event_update(KEY_B,p);CHECK(previewId<0);
+    event_update(KEY_L,p);CHECK(deckOpen&&browserKind==MASTER);
+    browser_update(KEY_B,p);CHECK(st==ST_EVENT&&!deckOpen);
+    run.potions[0]=P_FairyPotion;run.potions[1]=P_FruitJuice;
+    int max=run.maxhp;
+    event_update(KEY_X,p);CHECK(mode==2&&can_use());
+    event_update(KEY_A,p);CHECK(run.maxhp==max+5&&run.potions[1]==0);
+    event_update(KEY_DLEFT,p);CHECK(!can_use());
+    event_update(KEY_DDOWN,p);CHECK(item<run.relicN);
+    event_update(KEY_B,p);CHECK(!mode&&st==ST_EVENT);
+    reset_page(LIST,"test");give(GOODS_POTION,P_BloodPotion);
+    run.potions[0]=P_FairyPotion;run.potions[1]=P_FruitJuice;
+    reward_update(KEY_TOUCH,(touchPosition){270,212});CHECK(mode==2&&can_use());
+    reward_update(KEY_A,p);CHECK(run.potions[1]==0&&run.maxhp==max+10);
+    reward_update(KEY_B,p);CHECK(!mode&&!loot[0].sold&&st==ST_REWARD);
+    reward_update(KEY_TOUCH,(touchPosition){42,212});CHECK(deckOpen&&browserKind==MASTER);
+    browser_update(KEY_B,p);reward_update(KEY_A,p);
+    CHECK(loot[0].sold&&run.potions[1]==P_BloodPotion);
+    st=ST_EVENT;
+    for(int kind=SMITH;kind<=BOOKS;kind++){
+        open_browser(kind);deckIndex=2;gridY=12;eventPending=true;
+        browser_update(KEY_L,p);CHECK(browserKind==MASTER);
+        browser_update(KEY_B,p);CHECK(browserKind==kind&&deckOpen&&deckIndex==2&&gridY==12&&eventPending);
+    }
+    deckOpen=eventPending=false;
+    st=ST_TITLE;change_menu(MODES);menuSel=0;
+    int langBefore=uiLang;
+    for(uiLang=0;uiLang<LANG_COUNT;uiLang++){
+        CHECK(load_strings(uiLang));
+        for(int j=0;j<3;j++){
+            const char *s=PATCH_TEXT.modes[j];
+            tl_result r=fit_text(s,NULL,0,0,0,(tl_box){92,34,9,15,1,2,TL_CENTER},WHITE,false);
+            CHECK(r.lines>0&&r.lines<=2&&r.width<=92&&r.height<=34&&r.consumed==strlen(tr(s)));
+        }
+    }
+    uiLang=langBefore;CHECK(load_strings(uiLang));
+    sub_input(KEY_TOUCH,(touchPosition){228,45});CHECK(overlay==RULES);
+    customEditor=false;variant=0;change_menu(OPTIONS);menuSel=7;wideBattle=false;
+    menu_update(KEY_A,p);CHECK(wideBattle);
+    menu_update(KEY_TOUCH,(touchPosition){112,190});CHECK(wideBattle);
+    menu_update(KEY_TOUCH,(touchPosition){265,190});CHECK(!wideBattle);
+    change_menu(NO_MENU);
+}
+
 // Automatic focus must not wrap at the edge, even during a previous play.
 {
     touchPosition p={0};
@@ -122,12 +281,25 @@
     event_update(0,p);CHECK(st==ST_EVENT&&previewMap&&run.floor==0);
     event_update(KEY_B,p);
     CHECK(!previewMap&&eventSel==oldSel&&gifts[0]==oldGift&&neowPhase==NEOW_GIFTS);
-    begin_shop();st=ST_MERCHANT;shop=false;
-    merchant_update(KEY_B,p);CHECK(leaveShop&&st==ST_MERCHANT);
-    merchant_update(KEY_B,p);CHECK(!leaveShop&&st==ST_MERCHANT);
-    merchant_update(KEY_A,p);CHECK(shop&&page==STORE);
-    reward_update(KEY_B,p);merchant_update(KEY_B,p);
-    merchant_update(KEY_A,p);CHECK(st==ST_MAP);
+    {
+        run.relics[run.relicN++]=I_MealTicket;run.hp=10;run.gold=500;
+        begin_shop();st=ST_MERCHANT;shop=false;
+        CHECK(run.hp==25);
+        merchant_update(KEY_B,p);CHECK(unclaimed&&st==ST_MAP&&pendingRewards.tag==STORE_TAG);
+        map_update(KEY_B,p);CHECK(!unclaimed&&st==ST_MERCHANT&&run.hp==25);
+        merchant_update(KEY_A,p);CHECK(shop&&page==STORE);
+        cursor=2;reward_update(KEY_A,p);CHECK(merchant.stock[2].sold);
+        int coins=run.gold,deck=run.deckN;Shop before=merchant;
+        reward_update(KEY_B,p);CHECK(st==ST_MAP&&unclaimed);
+        map_update(KEY_TOUCH,(touchPosition){156,219});
+        CHECK(st==ST_REWARD&&shop&&cursor==2&&run.hp==25);
+        for(int j=0;j<14;j++){
+            Offer a=merchant.stock[j],b=before.stock[j];
+            CHECK(a.id==b.id&&a.price==b.price&&a.sale==b.sale&&a.sold==b.sold);
+        }
+        reward_update(KEY_A,p);CHECK(run.gold==coins&&run.deckN==deck);
+        reward_update(KEY_B,p);CHECK(st==ST_MAP);
+    }
     reset_page(CARDS_PICK,"");pickN=3;rewardSel=1;reward[1]=C_THUNDER_CLAP;
     int cards=run.deckN;
     reward_update(KEY_L,p);CHECK(deckOpen&&browserKind==MASTER&&browserN==cards);

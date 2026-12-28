@@ -190,7 +190,7 @@ static void event_options(void){
         if(!roomStep){ADD(O(5));break;}
         ADD(O(0));ADD(O(1),"5",O(3));ADD(O(2),"10",O(3));break;
     case AGAIN:
-        if(giftPotion>=0)ADD(O(0),tr(POTIONS[*potion_slot(giftPotion)].name),O(6));else LABEL(true,O(1));
+        if(giftPotion>=0)ADD(O(0),tr(hm_potion_name(*potion_slot(giftPotion))),O(6));else LABEL(true,O(1));
         if(giftGold)ADD(O(2),NUM(giftGold),O(9),O(6));else LABEL(true,O(3));
         if(giftCard>=0){card_title(DECK_OF(&run)[giftCard],name,sizeof name);ADD(O(4),name,O(6));}else LABEL(true,O(5));
         ADD(O(7));break;

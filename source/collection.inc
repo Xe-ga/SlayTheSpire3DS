@@ -4,7 +4,7 @@ static bool archivePotions;
 static const int tiers[]={R_STARTER,R_COMMON,R_UNCOMMON,R_RARE,R_BOSS,R_SHOP,R_SPECIAL};
 static int archive_groups(void){
     if(archivePotions)return 3;
-    for(int i=I_DimensionalCoin;i<I_END;i++)if(discovered(journal.seenRelics,i))return 8;
+    for(int i=I_DimensionalCoin;i<I_OldLocket;i++)if(discovered(journal.seenRelics,i))return 8;
     return 7;
 }
 static int archive_tier(void){return archiveGroup==7?R_SPECIAL:tiers[archiveGroup+(archivePotions?1:0)];}
@@ -14,6 +14,8 @@ static int archive_count(void){
     if(key!=archiveCache){
         archiveCache=key;archiveN=0;
         for(int i=archivePotions?1:0;i<(archivePotions?P_END:I_END);i++){
+            if(archivePotions&&i>=P_Tonic&&!slot5_present())continue;
+            if(!archivePotions&&i>=I_OldLocket){if(slot5_present()&&RELICS[i].rarity==archive_tier()&&archiveGroup!=7)archiveIds[archiveN++]=i;continue;}
             int tier=archivePotions?POTIONS[i].rarity:RELICS[i].rarity;
             if(!archivePotions&&((i>=I_DimensionalCoin)!=(archiveGroup==7)||
                 (i>=I_DimensionalCoin&&!discovered(journal.seenRelics,i))))continue;
@@ -24,6 +26,11 @@ static int archive_count(void){
 }
 static int archive_art(int id){return archivePotions?bottle_art(id):relic_art(id);}
 static int archive_state(int id){
+    if(archivePotions&&id>=P_Tonic)return discovered(hermit.potions,id-P_Tonic);
+    if(!archivePotions&&id>=I_OldLocket){
+        if(track_rank(hermit.points)<hermit_tier(id,true))return -1;
+        return discovered(hermit.items,id-I_OldLocket);
+    }
     if(id>=I_DimensionalCoin)return discovered(journal.seenRelics,id);
     if(archivePotions)return discovered(journal.seenPotions,id);
     Run profile={0};progress_snapshot(&profile);
@@ -80,8 +87,8 @@ static void archive_draw(bool top){
             center(238,126,14,ICE,archive_state(id)<0?"Заблокировано":"Ещё не получено");
             center(70,171,13,ICE,"%d / %d",i+1,n);return;
         }
-        fit_text(archivePotions?POTIONS[id].name:relic_name(id),NULL,0,125,54,(tl_box){240,44,12,20,2,2,TL_LEFT},AMBER,true);
-        if(archivePotions)fit_text(POTIONS[id].desc,NULL,0,125,104,(tl_box){241,98,11,15,2,7,TL_LEFT},WHITE,true);
+        fit_text(archivePotions?hm_potion_name(id):relic_name(id),NULL,0,125,54,(tl_box){240,44,12,20,2,2,TL_LEFT},AMBER,true);
+        if(archivePotions)fit_text(hm_potion_desc(id),NULL,0,125,104,(tl_box){241,98,11,15,2,7,TL_LEFT},WHITE,true);
         else relic_info(id,125,98,(tl_box){241,111,10,15,1,7,TL_LEFT});
         center(70,171,13,ICE,"%d / %d",i+1,n);
         return;

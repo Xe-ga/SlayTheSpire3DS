@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 bool upgradable(int id){
+    if(BASE(id)==H_Strike_Hermit||BASE(id)==H_Defend_Hermit)return LEVEL(id)<255;
     return !is_curse(id)&&(BASE(id)>=W_ALPHA||BASE(id)<CARD_COUNT||(BASE(id)>=C_APOTHEOSIS&&BASE(id)<K_INJURY))&&(!LEVEL(id)||(BASE(id)==C_SEARING_BLOW&&LEVEL(id)<255));
 }
 int upgraded(int id){return upgradable(id)?id+UPGRADE:id;}
@@ -12,20 +13,52 @@ int upgraded(int id){return upgradable(id)?id+UPGRADE:id;}
 #define PERM_COST (7<<28)
 #define RESET_TURN (FREE_TURN|ONE_TURN)
 static int set_cost(int id,int n){return (id&~PERM_COST)|((n+1)<<28);}
+// The caller supplies effective X (including Chemical X). Pure, also used by inspection.
+int hermit_product(int id,int energy){
+    switch(BASE(id)){
+    case H_Midnight:return H_ImpendingDoom;
+    case H_Manifest:return K_DECAY;
+    case H_Misfire:return K_CLUMSY;
+    case H_SprayPray:return K_DOUBT;
+    case H_HighCaliber:return H_Strike_Hermit+(2+LEVEL(id))*UPGRADE;
+    case H_TakeCover:{
+        int n=energy+LEVEL(id);
+        return set_cost(H_Defend_Hermit+(n>255?255:n)*UPGRADE,0);
+    }
+    default:return -1;
+    }
+}
 int card_cost(const Battle *b,int id){
     const CardDef *c=card_def(id);
-    if(!b)return c->cost;
+    int intrinsic=c->cost;
+    if(BASE(id)==H_GoldenBullet){intrinsic-=GENETIC_BONUS(id);if(intrinsic<0)intrinsic=0;}
+    if(!b)return intrinsic;
     if(c->cost==-2)return c->type==T_STATUS&&(is_curse(id)?HAS(BlueCandle):HAS(MedicalKit))?0:-2;
     if(b->swivel&&c->type==T_ATTACK)return 0;
     if((id&(FREE_TURN|ZERO_PLAY))||(b->corruption&&c->type==T_SKILL))return 0;
     if(id&ONE_TURN)return 1;
     if(id&PERM_COST)return (id>>28)-1;
+    if(BASE(id)==H_GoldenBullet)return intrinsic;
+    if(BASE(id)==H_HeroicBravado||BASE(id)==H_Desperado||BASE(id)==H_Maintenance)return c->cost+((id>>18)&255);
+    if(BASE(id)==H_Shortfuse)return c->cost>b->hBasic?c->cost-b->hBasic:0;
     if(BASE(id)==D_FORCEFIELD)return c->cost>b->powers?c->cost-b->powers:0;
     if(BASE(id)==D_STREAMLINE){int n=(id>>18)&255;return c->cost>n?c->cost-n:0;}
     if(BASE(id)==G_MASTERFUL_STAB)return c->cost+b->hpLoss;
     if(BASE(id)==G_EVISCERATE)return c->cost>b->discards?c->cost-b->discards:0;
     if(BASE(id)==C_BLOOD_FOR_BLOOD)return c->cost>b->hpLoss?c->cost-b->hpLoss:0;
     return c->cost;
+}
+static bool h_basic(int id){
+    return card_def(id)->strike||basic_card(id);
+}
+int h_discount(const Battle*b,int id,int amount){
+    int price=card_cost(b,id);
+    if(price<=0)return id;
+    if(price<=amount)return id|FREE_TURN;
+    return price-amount==1?id|ONE_TURN:id;
+}
+static int h_curses(const int *pile,int n){
+    int total=0;while(n)total+=is_curse(pile[--n]);return total;
 }
 static int strikes(const int *pile,int n){
     int count=0;
@@ -35,10 +68,15 @@ static int strikes(const int *pile,int n){
 static int base_damage(const Battle *b,int id){
     const CardDef *c=card_def(id);
     int lv=LEVEL(id);
+    if(BASE(id)==H_Strike_Hermit)return 6+lv*3;
     if(BASE(id)==C_SEARING_BLOW)return 12+lv*(lv+7)/2;
     if(BASE(id)==S_RITUAL_DAGGER)return c->damage+GENETIC_BONUS(id);
     if(!b)return c->damage;
     switch(BASE(id)){
+    case H_Desperado:{int n=(id>>18)&255;return c->damage<<(n>10?10:n);}
+    case H_BlackWind:return b->p.maxhp-b->p.hp;
+    case H_CursedWeapon:return c->damage+(int)b->run->hWeapon;
+    case H_Grudge:return c->damage+c->magic*(h_curses(b->hand,b->handN)+h_curses(DRAW_OF(b),b->drawN)+h_curses(DISC_OF(b),b->discN)+h_curses(BURNT_OF(b),b->burntN));
     case W_BRILLIANCE:return c->damage+b->mantraTotal;
     case W_WINDMILL_STRIKE:return c->damage+c->magic*((id>>18)&255);
     case D_CLAW:return c->damage+b->claw;
@@ -59,11 +97,16 @@ int card_damage(const Battle *b,int id,int target){
     if(BASE(id)==W_WISH)return base;
     if(!b||target<0||target>=b->eN)return base;
     int damage=base+b->p.str+b->firstAttack+3*(card_def(id)->strike&&HAS(StrikeDummy));
+    if(card_def(id)->strike)damage+=b->hStrike;
+    if(card_def(id)->type==T_ATTACK)damage+=b->hBonus+(b->resolving?b->hBonusHit:0);
     if(card_def(id)->type==T_ATTACK&&card_cost(b,id)==0&&HAS(WristBlade))damage+=4;
-    if(damage<=0)return 0;
+    int marks=card_def(id)->type==T_ATTACK?b->e[target].s5Mark:0;
+    if(damage<=0&&!marks)return 0;
+    if(damage<0)damage=0;
     int vul=b->e[target].f.vuln?(HAS(PaperFrog)?7:6):4;
     int pen=HAS(PenNib)&&b->run->count[I_PenNib]==9;
-    return damage*(b->stance==WRATH?2:b->stance==DIVINITY?3:1)*(b->p.weak?3:4)*vul*(1+pen)*(1+b->doubleNow)/16;
+    int scaled=damage*(b->stance==WRATH?2:b->stance==DIVINITY?3:1)*(b->p.weak?3:4);
+    return (scaled+4*marks)*vul*(1+pen)*(1+b->doubleNow)/16;
 }
 int adjust_block(const Battle *b,int amount){
     if(b&&b->noBlock)return 0;
@@ -72,6 +115,8 @@ int adjust_block(const Battle *b,int amount){
 }
 int card_block(const Battle *b,int id){
     int amount=card_def(id)->block;
+    if(BASE(id)==H_Defend_Hermit)amount=5+3*LEVEL(id);
+    if(BASE(id)==H_LowProfile&&b)amount+=card_def(id)->magic*((b->p.vuln>0)+(b->p.weak>0)+(b->p.frail>0)+(b->p.net>0)+(b->p.str<0)+(b->p.dex<0)+(b->noDraw>0)+(b->noBlock>0)+(b->hex>0)+(b->constrict>0)+(b->hPower>0));
     if(BASE(id)==W_WISH)return amount;
     if(BASE(id)==W_PERSEVERANCE)amount+=card_def(id)->magic*((id>>18)&255);
     if(BASE(id)==W_SPIRIT_SHIELD&&b){
@@ -86,11 +131,14 @@ int card_block(const Battle *b,int id){
     return amount?adjust_block(b,amount):0;
 }
 void debuff(Fighter *f,int *value,int delta){
+    if(f->hShoe&&delta>0&&(value==&f->vuln||value==&f->weak||value==&f->frail)&&!--delta)return;
     if(f->artifact>0)f->artifact--;
-    else *value+=delta;
+    else {*value+=delta;if(f->hDetermined&&delta)f->str+=f->hDetermined;}
 }
 static void afflict(Battle*b,Fighter*f,int*value,int n){
-    bool apply=!f->artifact;debuff(f,value,n);
+    bool apply=!f->artifact,newEffect=!*value||(value==&f->str&&*value>=0);
+    debuff(f,value,n);
+    if(apply&&newEffect&&f!=&b->p&&PROC(RedScarf))player_block(b,3);
     if(apply&&value==&f->vuln&&PROC(ChampionsBelt))afflict(b,f,&f->weak,1);
     if(apply&&b->sadist)for(int i=0;i<b->eN;i++)if(&b->e[i].f==f)fire_enemy(b,C_SADISTIC_NATURE,i,b->sadist);
 }
@@ -188,6 +236,7 @@ void lose_to_card(Battle *b,int id,int n){
     if(n<=0||b->p.hp<=0)return;
     if(PROC(TungstenRod))n--;
     if(n>0&&b->buffer){b->buffer--;n=0;}
+    if(n>=b->p.hp&&!b->hGhost&&PROC(PetGhost)){b->hGhost=1;n=0;}
     if(n>b->p.hp)n=b->p.hp;
     b->p.hp-=n;
     if(id>=0&&b->cardHurt)b->cardHurt(id,n,0);
@@ -225,6 +274,7 @@ static void insert_draw(Battle *b,int id){
 }
 #include "stances.inc"
 void draw_status(Battle *b,int id){
+    if(b->aimBlock&&is_curse(id))player_block(b,b->aimBlock);
     if(BASE(id)==W_DEUS_EX_MACHINA&&b->handN){
         b->handN--;exhaust_card(b,id);materialize(b,W_MIRACLE,card_def(id)->magic);return;
     }
@@ -238,7 +288,7 @@ static int generate_card(const Battle*b,int type){
     if(type!=3)return random_coloured(b->run,type);
     int n=0,pool[CARD_TOTAL];
     for(int i=type==3?C_APOTHEOSIS:color_first(b->run);i<(type==3?G_A_THOUSAND_CUTS:color_end(b->run));i++)
-        if(pool_card(b->run,i)&&CARDS[i].rarity<R_STARTER&&(type<0||type==3||CARDS[i].type==type))pool[n++]=i;
+        if(pool_card(b->run,i)&&card_def(i)->rarity<R_STARTER&&(type<0||type==3||card_def(i)->type==type))pool[n++]=i;
     return pool[rand()%n];
 }
 #include "orbs.inc"
@@ -256,6 +306,7 @@ static void cheaper(Battle*b,bool permanent){
     if(n){int j=pool[rand()%n];b->hand[j]=permanent?set_cost(b->hand[j],0):b->hand[j]|FREE_TURN;}
 }
 void exhaust_card(Battle *b,int id){
+    if(b->aimBlock&&is_curse(id))player_block(b,b->aimBlock);
     if(BASE(id)==K_NECRONOMICURSE){if(capacity(b)>0)add_hand(b,id);else discard(b,id);}
     else if(b->burntN<pile_capacity(b)){
         BURNT_OF(b)[b->burntN++]=id&~RESET_TURN;
@@ -268,6 +319,7 @@ void exhaust_card(Battle *b,int id){
     if(!battle_result(b))trigger(b,AFTER_DRAW,b->dark);
 }
 void end_hand(Battle *b){
+    if(b->hPower&&!b->energy)lose_to_card(b,H_OverwhelmingPower,b->hPower);
     if(PROC(CloakClasp))player_block(b,b->handN);
     if(b->stance==CALM)player_block(b,b->likeWater);
     if(b->omega)fire_all(b,W_OMEGA,b->omega);
@@ -287,6 +339,9 @@ void end_hand(Battle *b){
             DRAW_OF(b)[b->drawN++]=K_PRIDE;
             if(b->cardMoved)b->cardMoved(K_PRIDE,TO_DRAW);
         }
+        if(BASE(id)==H_ImpendingDoom&&slot5_center(i,original)){
+            take_card_damage(b,id,13);fire_all(b,id,13);
+        }
         if(BASE(id)==K_REGRET)lose_to_card(b,id,original);
         if(BASE(id)==K_DECAY)take_card_damage(b,id,2);
         if(BASE(id)==K_DOUBT)debuff(&b->p,&b->p.weak,2);
@@ -302,7 +357,7 @@ void end_hand(Battle *b){
             exhaust_card(b,pop(b->hand,&b->handN,i));
         }
     }
-    for(int j=0;j<b->handN;j++)if(retained(b->hand[j])||(b->retainMask&(1<<j))){
+    for(int j=0;j<b->handN;j++)if(HERMIT_RETAIN(BASE(b->hand[j]),LEVEL(b->hand[j]))||retained(b->hand[j])||(b->retainMask&(1<<j))){
         b->retainMask|=1<<j;b->hand[j]=on_retain(b,b->hand[j]);
     }
     if(PROC(RunicPyramid)||b->equilibrium){if(b->equilibrium)b->equilibrium--;for(int j=0;j<b->handN;j++)b->hand[j]&=~RESET_TURN;return;}
@@ -318,14 +373,14 @@ void end_hand(Battle *b){
 
 int option_card(const Battle *b,int i){
     int j=OPTIONS_OF(b)[i];
-    if(b->pick==PICK_EXHUME)return BURNT_OF(b)[j];
-    if(b->pick==PICK_FETCH||b->pick==PICK_SEEK||b->pick==PICK_OMNI||b->pick==PICK_SCRY)return DRAW_OF(b)[j];
+    if(b->pick==PICK_EXHUME||b->pick==PICK_HERM_VOID)return BURNT_OF(b)[j];
+    if(b->pick==PICK_HERM_CHEAT||b->pick==PICK_FETCH||b->pick==PICK_SEEK||b->pick==PICK_OMNI||b->pick==PICK_SCRY)return DRAW_OF(b)[j];
     if(b->pick==PICK_DRAFT||b->pick==PICK_WISH||b->pick==PICK_STANCE||b->pick==PICK_FOREIGN)return j;
     if(b->pick==PICK_HEAD||b->pick==PICK_MEMORY||b->pick==PICK_HOLO||b->pick==PICK_MEDITATE)return DISC_OF(b)[j];
     return b->hand[j];
 }
 static void select_from(Battle *b,enum Pick pick){
-    int n=pick==PICK_EXHUME?b->burntN:(pick==PICK_HEAD||pick==PICK_MEMORY||pick==PICK_HOLO||pick==PICK_MEDITATE)?b->discN:(pick==PICK_FETCH||pick==PICK_SEEK||pick==PICK_OMNI||pick==PICK_SCRY)?b->drawN:b->handN;
+    int n=(pick==PICK_EXHUME||pick==PICK_HERM_VOID)?b->burntN:(pick==PICK_HEAD||pick==PICK_MEMORY||pick==PICK_HOLO||pick==PICK_MEDITATE)?b->discN:(pick==PICK_FETCH||pick==PICK_SEEK||pick==PICK_OMNI||pick==PICK_SCRY)?b->drawN:b->handN;
     b->optionN=0;
     for(int i=0;i<n;i++){
         if(pick==PICK_RETAIN&&(b->retainMask&(1<<i)))continue;
@@ -363,18 +418,48 @@ bool request_retain(Battle*b){
         draft(b,-1,1);b->toolbox=3;return true;
     }
     if(b->ending==2)b->ending=0;
-    if(!b->retain||!b->handN||b->ending||HAS(RunicPyramid)||battle_result(b))return false;
-    b->ending=b->replay=1;b->remaining=b->retain;b->active=C_DEFEND;
+    if(!(b->retain+b->hCoalesce)||!b->handN||b->ending||HAS(RunicPyramid)||battle_result(b))return false;
+    b->ending=b->replay=1;b->remaining=b->retain+b->hCoalesce;b->active=C_DEFEND;
     select_from(b,PICK_RETAIN);
     return true;
 }
 static void make_shivs(Battle*b,int n,bool plus){
     while(n-->0&&capacity(b)>0)add_hand(b,G_SHIV+UPGRADE*plus);
 }
+static void series(Battle*b,int id,int t,int dmg,int count);
 static void resolve_choice(Battle *b,int option){
     int i=OPTIONS_OF(b)[option],m=card_def(b->active)->magic;
     enum Pick pick=b->pick;b->pick=PICK_NONE;b->optionN=0;
     switch(pick){
+    case PICK_HERM_VOID:
+        add_hand(b,pop(BURNT_OF(b),&b->burntN,i)|FREE_TURN);
+        if(--b->copies>0&&b->handN<MAX_HAND)select_from(b,PICK_HERM_VOID);
+        break;
+    case PICK_HERM_CHEAT:
+        if(b->queueN<16)b->queue[b->queueN++]=(AutoPlay){pop(DRAW_OF(b),&b->drawN,i),-1,b->energy,false,true};
+        else b->hForced=0;
+        break;
+    case PICK_HERM_ADAPT:
+        exhaust_card(b,pop(b->hand,&b->handN,i));player_block(b,8);
+        if(--b->hAdaptPending>0)select_from(b,PICK_HERM_ADAPT);
+        break;
+    case PICK_HERM_DISCARD:{
+        int selected=pop(b->hand,&b->handN,i),k=BASE(b->active);
+        if(k==H_LoneWolf){
+            discard_n(b,b->handN);add_hand(b,selected|FREE_TURN);
+        }else if(k==H_Malice){
+            exhaust_card(b,selected);
+            if(!is_curse(selected))card_hit_enemy(b,b->activeTarget,b->hAmount);
+            else for(int j=0;j<b->eN;j++)if(targetable(b->e+j))card_hit_enemy(b,j,card_damage(b,b->active,j));
+        }else if(k==H_BodyArmor){
+            toss(b,selected,i);player_block(b,card_block(b,b->active));
+            if(card_def(selected)->type!=T_ATTACK)player_block(b,card_block(b,b->active));
+        }else{
+            if(is_curse(selected))exhaust_card(b,selected);else toss(b,selected,i);
+            draw_cards(b,m);
+        }
+        break;
+    }
     case PICK_SCRY:{
         int card=pop(DRAW_OF(b),&b->drawN,i);
         discard(b,card);if(b->cardMoved)b->cardMoved(card,TO_DISCARD);
@@ -401,6 +486,14 @@ static void resolve_choice(Battle *b,int option){
         if(pick==PICK_RETAIN)b->retainMask|=1<<i;
         else toss(b,pop(b->hand,&b->handN,i),i);
         if(--b->remaining>0)select_from(b,pick);
+        else if(pick==PICK_DISCARD&&BASE(b->active)==H_Magnum&&b->hCounter){
+            int count=b->hCounter;b->hCounter=0;
+            series(b,b->active,b->activeTarget,b->hAmount,count);
+        }
+        else if(pick==PICK_DISCARD&&b->s5Draw){
+            int n=b->s5Draw;b->s5Draw=0;
+            draw_cards(b,n);
+        }
         break;
     case PICK_SETUP:DRAW_OF(b)[b->drawN++]=(pop(b->hand,&b->handN,i)&~RESET_TURN)|ZERO_PLAY;break;
     case PICK_NIGHT:
@@ -510,7 +603,13 @@ static void strike_wave(Battle*b){
     }else if(t==WAVE_RANDOM){
         int j=random_enemy(b);
         if(j>=0)card_hit_enemy(b,j,card_damage(b,id,j));
-    }else card_hit_enemy(b,t,b->waveDamage);
+    }else {
+        card_hit_enemy(b,t,b->waveDamage);
+        if(BASE(id)==H_DeadOrAlive&&b->hFatal&&t>=0&&!b->e[t].alive){
+            gain_gold(b->run,b->room==ROOM_BOSS?100:b->room==ROOM_ELITE?40:15);
+            b->hFatal=0;
+        }
+    }
     b->waves--;
     if(t==WAVE_EVOKE&&battle_result(b)&&b->waves&&b->orbN)memmove(b->orbs,b->orbs+1,(--b->orbN)*sizeof(Orb));
     if(battle_result(b)||(t>=0&&!targetable(b->e+t)))b->waves=0;
@@ -520,18 +619,31 @@ static void series(Battle*b,int id,int t,int dmg,int count){
     b->waveTarget=t;b->waveDamage=dmg;b->waveCard=id;b->waves=count;
     if(!b->paced||count==1)do strike_wave(b);while(b->waves);
 }
-static void execute(Battle *b,int id,int t,int energy,int dmg,bool replay,bool forced){
+static void execute(Battle *b,int id,int t,int energy,int dmg,bool replay,bool forced,bool middle){
     const CardDef *c=card_def(id);
     int magic=c->magic,block=card_block(b,id),key=BASE(id);
     b->resolving=1;
     if(key==W_SPIRIT_SHIELD)block=card_block(b,id);
     b->active=id;b->activeTarget=t;b->forceBurn=forced;b->replay=replay;
+    bool lastDeadOn=b->hPrevious;
+    int hHits=slot5_bonus(id)&&(middle||b->aim||b->hForced);
+    if(hHits){
+        if(b->aim)b->aim=0;
+        if(b->hDouble||b->hForced>1){hHits=2;if(b->hDouble)b->hDouble--;}
+        b->hTriggered+=hHits;
+    }
+    b->hForced=0;b->hPrevious=hHits;
+    b->hReturn=hHits&&!replay&&b->hComboSpent<b->hCombo;
+    if(b->hReturn)b->hComboSpent++;
+    if(h_basic(id)){b->hBasic++;if(b->hNoon)trigger(b,AFTER_DRAW,b->hNoon);}
+    b->hBonusHit=0;
+    if(c->type==T_ATTACK){b->hBonusHit=b->hBonus;b->hBonus=0;}
     if(c->targeted)b->facing=t;
     trigger(b,AFTER_ALL,b->cuts);
     trigger(b,AFTER_BLOCK,b->afterImage);
     for(int j=0;j<b->eN;j++)if(targetable(b->e+j)&&b->e[j].choke)raw_enemy(b,j,b->e[j].choke);
     if(b->beat)take_player_damage(b,b->beat);
-    if(c->type==T_STATUS){
+    if(c->type==T_STATUS&&key!=H_MementoCard){
         if(is_curse(id)){if(PROC(BlueCandle))lose_to_card(b,id,1);}
         else if(c->cost==-2)PROC(MedicalKit);
         b->forceBurn=1;
@@ -581,6 +693,7 @@ static void execute(Battle *b,int id,int t,int energy,int dmg,bool replay,bool f
     // Damage is locked at play time, before Hemokinesis or exhaust triggers.
     #define HIT() card_hit_enemy(b,t,dmg)
     switch(key){
+    #include "slot5_effects.inc"
     #include "watcher.inc"
     #include "defect.inc"
     #include "silent.inc"
@@ -680,7 +793,7 @@ static void execute(Battle *b,int id,int t,int energy,int dmg,bool replay,bool f
     case C_HEMOKINESIS:lose_to_card(b,id,magic);if(b->p.hp>0)HIT();break;
     case C_INFERNAL_BLADE:{
         int pool[CARD_TOTAL],n=0;
-        for(int i=0;i<CARD_COUNT;i++)if(pool_card(b->run,i)&&CARDS[i].type==T_ATTACK&&CARDS[i].rarity!=R_STARTER&&i!=C_REAPER&&i!=C_FEED)pool[n++]=i;
+        for(int i=0;i<CARD_COUNT;i++)if(pool_card(b->run,i)&&card_def(i)->type==T_ATTACK&&card_def(i)->rarity!=R_STARTER&&i!=C_REAPER&&i!=C_FEED)pool[n++]=i;
         if(capacity(b)>0)add_hand(b,pool[rand()%n]|FREE_TURN);
         break;}
     case C_JUGGERNAUT:b->jugger+=magic;break;
@@ -731,18 +844,25 @@ static void resume_actions(Battle *b){
         if(b->waves)return;
         if(battle_result(b))b->pick=PICK_NONE;
         while(b->pick&&b->pick<PICK_PURGE&&b->optionN==1)resolve_choice(b,0);
-        if(b->pick)return;
+        if(b->pick||b->waves)return;
         if(!b->waitingReplay){
             int id=b->active;
             const CardDef *c=card_def(id);
             if(!b->replay&&c->type!=T_POWER){
                 bool burn=b->forceBurn||c->exhaust;
                 if(burn&&HAS(StrangeSpoon)&&!(rand()%2)){PROC(StrangeSpoon);burn=false;}
-                if(burn)exhaust_card(b,id);
+                if(b->hReturn)add_hand(b,id);
+                else if(burn)exhaust_card(b,id);
                 else if(BASE(id)==W_TANTRUM)insert_draw(b,id&~RESET_TURN);
                 else if(b->topDeck&&b->drawN<pile_capacity(b))DRAW_OF(b)[b->drawN++]=id&~RESET_TURN;
                 else discard(b,id);
             }
+            if(b->hPrevious){
+                b->hBonus+=b->hPrevious*b->hBig;
+                if(PROC(BlackPowder))for(int j=0;j<b->hPrevious;j++)damage_all_raw(b,2);
+                b->hPrevious=1;
+            }
+            b->hBonusHit=b->hReturn=0;
             finish_triggers(b);
             if(!battle_result(b))continue_opening(b);
             if(!b->handN&&!battle_result(b)&&PROC(UnceasingTop))draw_cards(b,1);
@@ -765,11 +885,12 @@ static void resume_actions(Battle *b){
         if(t<0||!targetable(b->e+t))t=random_enemy(b);
         if(t<0&&!card_def(play.card)->targeted)t=0;
         if(t<0||b->timeStop||(b->cardsThisTurn>=6&&HAS(VelvetChoker))||(b->p.net&&card_def(play.card)->type==T_ATTACK)||card_cost(b,play.card)==-2||(BASE(play.card)==G_GRAND_FINALE&&b->drawN)||(BASE(play.card)==C_CLASH&&!clash_ok(b))){
+            b->hForced=b->hPrevious=b->hReturn=0;
             b->active=play.card;b->forceBurn=!play.keep;b->replay=play.replay;
             continue;
         }
         int damage=card_damage(b,play.card,t);
-        execute(b,play.card,t,play.energy,damage,play.replay,!play.keep&&(!play.replay||b->forceBurn));
+        execute(b,play.card,t,play.energy,damage,play.replay,!play.keep&&(!play.replay||b->forceBurn),false);
     }
 }
 void advance_strike(Battle*b){
@@ -815,10 +936,11 @@ static const char *play_error(const Battle *b,int id,int cost){
     if(BASE(id)==C_CLASH&&!clash_ok(b))return "Нужны только атаки";
     return NULL;
 }
-// Pure query for the HUD. Never choose a random target or mutate the last error.
+// End-turn prompt and button only. An X card can still be played manually at zero.
 int first_playable(const Battle *b){
     if(hand_available(b))for(int i=0;i<b->handN;i++){
         int id=b->hand[i];
+        if(b->energy==0&&card_def(id)->cost==-1)continue;
         if(!play_error(b,id,card_cost(b,id)))return i;
     }
     return -1;
@@ -834,9 +956,10 @@ bool play_card(Battle *b,int hi,int target){
     if(target<0)return false;
     int damage=card_damage(b,id,target),x=b->energy;
     b->energy-=cost<0?x:cost;
+    bool middle=slot5_center(hi,b->handN);
     pop(b->hand,&b->handN,hi);
     b->autoBudget=MAX_PILE;b->hitCount=0;
-    execute(b,id&~ZERO_PLAY,target,x,damage,false,false);
+    execute(b,id&~ZERO_PLAY,target,x,damage,false,false,middle);
     resume_actions(b);
     return true;
 }

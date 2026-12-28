@@ -22,6 +22,24 @@ static int conditions(const Enemy*e,Condition*out){
         EFFECT(f->artifact,POW_artifact,"Артефакт   Отменит ослабления ×%d")
         EFFECT(f->frail,POW_frail,"Хрупкость   Блок карт -25%%, ходов %d")
         if(!e){
+            EFFECT(bt.aim,HM_POW_concentration,S5_TXT_AIM_STAT)
+            EFFECT(bt.ward,HM_POW_rugged,S5_TXT_WARD_STAT)
+            EFFECT(bt.aimBlock,HM_POW_shadow_cloak,S5_TXT_SHADOW_CLOAK_STAT)
+            EFFECT(bt.aimTurn,HM_POW_take_aim,S5_TXT_TAKE_AIM_STAT)
+            EFFECT(bt.hDouble,HM_POW_snipe,S5_TXT_SNIPE_STAT)
+            EFFECT(bt.hDrained,HM_POW_hold_barred,S5_TXT_HOLD_BARRED_STAT)
+            EFFECT(bt.hDesire,HM_POW_fatal_desire,S5_TXT_FATAL_DESIRE_STAT)
+            EFFECT(bt.hAdapt,HM_POW_adapt,S5_TXT_ADAPT_STAT)
+            EFFECT(bt.hBrawl,HM_POW_brawl,S5_TXT_BRAWL_STAT)
+            EFFECT(bt.hCombo,HM_POW_combo,S5_TXT_COMBO_STAT)
+            EFFECT(bt.hBig,HM_POW_smoking_barrel,S5_TXT_SMOKING_BARREL_STAT)
+            EFFECT(bt.hBonus,POW_vigor,S5_TXT_VIGOR_STAT)
+            EFFECT(bt.hPower,HM_POW_overwhelming_power,S5_TXT_OVERWHELMING_POWER_STAT)
+            EFFECT(bt.hStrike,HM_POW_maintenance,S5_TXT_MAINTENANCE_STAT)
+            EFFECT(bt.hEternal,HM_POW_power_eternal,S5_TXT_POWER_ETERNAL_STAT)
+            EFFECT(bt.hNoon,HM_POW_high_noon,S5_TXT_HIGH_NOON_STAT)
+            EFFECT(bt.p.hDetermined,HM_POW_determination,S5_TXT_DETERMINATION_STAT)
+            EFFECT(bt.hCoalesce,HM_POW_coalescence,S5_TXT_COALESCENCE_STAT)
             EFFECT(bt.stance==CALM?1:0,POW_master_protect,"Спокойствие   +2 энергии при выходе")
             EFFECT(bt.stance==WRATH?1:0,POW_master_smite,"Гнев   Обе стороны бьют вдвое сильнее")
             EFFECT(bt.stance==DIVINITY?1:0,POW_fading,"Божественность   Тройной урон до следующего хода")
@@ -76,7 +94,7 @@ static int conditions(const Enemy*e,Condition*out){
             EFFECT(bt.tools,POW_tools,"Взять и сбросить в начале хода ×%d")
             EFFECT(bt.burst,POW_burst,"Повтор следующих навыков ×%d")
             EFFECT(bt.nextDraw,POW_carddraw,"Добор в следующем ходу +%d")
-            EFFECT(bt.nextEnergy,run.silent==2?POW_energized_blue:POW_energized_green,"Энергия в следующем ходу +%d")
+            EFFECT(bt.nextEnergy+bt.hDrained,run.silent==2?POW_energized_blue:POW_energized_green,"Энергия в следующем ходу +%d")
             EFFECT(bt.nextBlock,POW_defenseNext,"Блок в следующем ходу +%d")
             EFFECT(bt.doubleNow,POW_doubleDamage,"Двойной урон в этот ход")
             EFFECT(bt.doubleNext,POW_phantasmal,"Двойной урон со следующего хода ×%d")
@@ -122,6 +140,9 @@ static int conditions(const Enemy*e,Condition*out){
             EFFECT(has_relic(&run,I_VelvetChoker)?6-bt.cardsThisTurn:0,POW_carddraw,"Можно сыграть ещё %d карт")
         }else{
             EFFECT(e->lockOn,POW_lockon,"Сферы наносят на 50%% больше урона   %d")
+            EFFECT(e->s5Mark,HM_POW_bruise,S5_TXT_MARKS_STAT)
+            EFFECT(e->holdMark,HM_POW_horror,S5_TXT_HORROR_STAT)
+            EFFECT(e->hStunned,HM_POW_stun,S5_TXT_STUN_STAT)
             EFFECT(e->mark,POW_pressure_points,"Метка   Потеря %d ОЗ при активации")
             EFFECT(e->talk,POW_talk_to_hand,"Каждое попадание даёт %d защиты")
             EFFECT(e->poison,POW_poison,"Яд   Потеряет %d ОЗ в начале хода")
@@ -164,6 +185,9 @@ static int conditions(const Enemy*e,Condition*out){
 static void condition_details(const Enemy*e){
     Condition list[64];
     int n=conditions(e,list),limit=e?(e->kind==DARKLING?3:4):5;
+    // Leave room for a second line and the page control on the touch screen.
+    bool hermit=!e&&slot5_run(&run);
+    if(hermit&&n>5)limit=4;
     effectPages=n?(n+limit-1)/limit:1;
     if(effectPage>=effectPages)effectPage=0;
     if(!n)center(160,83,15,WHITE,"Нет активных эффектов");
@@ -172,6 +196,13 @@ static void condition_details(const Enemy*e){
         Condition c=list[effectPage*limit+j];
         art(c.icon,16,y,19,19);
         char caption[180];ui_print(caption,sizeof caption,c.description,c.value);
+        if(hermit&&lines(41,y+1,12,WHITE,259,caption,false)>1){
+            float px=11.5f;
+            while(px>9&&lines(41,y,px,WHITE,259,caption,false)>2)px-=.5f;
+            lines(41,y,px,WHITE,259,caption,true);
+            y+=27;
+            continue;
+        }
         int rows=c.icon==POW_regrow||c.icon==POW_firebreathing?2:1;
         float size=14;
         while(size>9&&lines(41,y+1,size,WHITE,259,caption,false)>rows)size-=.5f;
@@ -180,7 +211,7 @@ static void condition_details(const Enemy*e){
     }
     if(e&&!has_relic(&run,I_RunicDome)){
         int icon=intent_icon(e);
-        const char*label=icon==SWORD?"Атака":icon==SHIELD?"Защита":icon==BUFF?"Усиление":icon==DEBUFF?"Ослабление":"Неизвестно";
+        const char*label=icon==HM_POW_stun?hermit_power_name(icon):icon==SWORD?"Атака":icon==SHIELD?"Защита":icon==BUFF?"Усиление":icon==DEBUFF?"Ослабление":"Неизвестно";
         text(17,142,.47,AMBER,0,"Намерение   %s",label);
         intent(e,244,137,true);
         if(icon==SWORD&&attack_modifier(e))

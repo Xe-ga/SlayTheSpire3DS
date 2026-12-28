@@ -74,11 +74,10 @@ def unpack(builder, stage):
             if name.startswith("app/") and ".." not in Path(name).parts:
                 archive.extract(name, stage)
     app = stage / "app"
-    for name in ("files.json", "port.elf", "build/rigs/RigSampler.class"):
+    for name in ("files.json", "port.elf", "StS3D.rsf", "build/rigs/RigSampler.class"):
         if not (app / name).is_file():
             raise ValueError(f"Missing converter resource {name}")
     shutil.copyfile(ROOT / "Builder/pipeline.py", app / "pipeline.py")
-    shutil.copyfile(ROOT / "StS3D.rsf", app / "StS3D.rsf")
     shutil.copyfile(ROOT / "event_languages.py", app / "event_languages.py")
     return app
 
@@ -101,7 +100,7 @@ def convert(stage, game, java, builder, makerom):
     shutil.copyfile(game / JAR, stage / JAR)
     if digest(stage / JAR) != JAR_HASH:
         raise ValueError("Steam archive changed during copy")
-    env = dict(os.environ, STS3D_TOOLS=str(tools), STS_STEAM_JAVA=str(java),
+    env = dict(os.environ, STS3D_FORMAT="cia", STS3D_TOOLS=str(tools), STS_STEAM_JAVA=str(java),
                TMPDIR=str(stage), PATH=str(tools) + os.pathsep + os.environ["PATH"])
 
     subprocess.run([*PYTHON, "pipeline.py", "convert"], cwd=app, env=env, check=True)

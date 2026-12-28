@@ -5,7 +5,7 @@ enum { RELIC_COLS=9 };
 static bool target_potion(void){
     if(item<run.relicN||item>=run.relicN+slots(&run))return false;
     int p=*potion_slot(item-run.relicN);
-    return p==P_FirePotion||p==P_PoisonPotion||p==P_WeakenPotion||p==P_FearPotion;
+    return p==P_BlackBile||p==P_FirePotion||p==P_PoisonPotion||p==P_WeakenPotion||p==P_FearPotion;
 }
 static void open_items(void){
     mode=2;aiming=false;relicCursor=bottleCursor=0;
@@ -26,7 +26,7 @@ static bool move_item(u32 k,touchPosition p){
     int n=slots(&run),nr=run.relicN;
     bool potion=item>=nr;
     int dir=(k&KEY_DLEFT)?-1:(k&KEY_DRIGHT)?1:0;
-    if(!target_potion()||st==ST_MAP){
+    if(!target_potion()||st!=ST_BATTLE){
         if(k&KEY_L)dir=-1;
         if(k&KEY_R)dir=1;
     }

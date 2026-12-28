@@ -9,13 +9,17 @@ static int glyph_index(uint32_t cp){
 }
 static int font_step(void *ctx,uint32_t cp){
     (void)ctx;
-    if(cp=='@')return 29; // Inline energy token in translated descriptions.
+    if(cp=='@'||cp==0xe000)return 29; // Inline energy token in translated descriptions.
     int i=glyph_index(cp);
     return i<0?-1:advances[i];
 }
 static void font_emit(void *ctx,uint32_t cp,int x,int y,int px,uint32_t color){
     TextOrigin *p=ctx;
     float k=px/25.f;
+    if(cp==0xe000||(cp=='@'&&slot5_run(&run))){
+        art(HM_ORB,p->x+x,p->y+y-.04f*px,px*1.04f,px*1.04f);
+        return;
+    }
     if(cp=='@'){
         int base=run.silent==3?ORB_W0:run.silent==2?ORB_BLUE1:run.silent?ORB_GREEN1:ORB1;
         float d=px*1.13f,left=p->x+x,top=p->y+y-.08f*px;
@@ -74,6 +78,7 @@ static tl_result fit_text(const char *s,const tl_span *spans,int n,int x,int y,t
 }
 static cd_value fixed_value(int n){return (cd_value){n,n,n};}
 static bool generated_description(CardText *out,const Battle *b,int id,int t,bool compact){
+    if(slot5_card(id))return false;
     int base=BASE(id);
     const CardDef *c=card_def(id);
     cd_value magic={CARDS[base].magic,PLUS[base].magic,c->magic};
@@ -129,7 +134,7 @@ static bool generated_description(CardText *out,const Battle *b,int id,int t,boo
     return true;
 }
 static void localized_card(const Battle*b,int id,int t,char*out,int cap){
-    if(!uiLang){describe_card(b,id,t,out,cap);return;}
+    if(slot5_card(id)||!uiLang){describe_card(b,id,t,out,cap);return;}
     char key[16];snprintf(key,sizeof key,"@%d",BASE(id)+(LEVEL(id)?CARD_TOTAL:0));
     const char *s=tr(key);
     render_description(b,id,t,out,cap,s==key?card_def(id)->desc:s);
@@ -147,13 +152,22 @@ static int read_number(const char **cursor,int fallback){
 static void printed_text(CardText *out,const Battle *b,int id,int t){
     out->count=0;
     localized_card(b,id,t,out->s,sizeof out->s);
+    if(slot5_card(id)){
+        const char *word=uiLang?"Dead On":"В яблочко";
+        const char *start=strstr(out->s,word);
+        if(start){
+            int pos=(int)(start-out->s);
+            bool ready=b==&bt&&slot5_ready(b,sel)&&b->hand[sel]==id;
+            out->span[out->count++]=(tl_span){pos,pos+strlen(word),ready?0xaaff61:AMBER};
+        }
+    }
     if(!LEVEL(id)&&!b)return;
     char printed[384],base[384];
     const char *ref=out->s,*old;
     if(b){localized_card(NULL,id,0,printed,sizeof printed);ref=printed;}
     old=ref;
     if(LEVEL(id)){
-        localized_card(NULL,BASE(id)==C_SEARING_BLOW?id-UPGRADE:BASE(id),0,base,sizeof base);
+        localized_card(NULL,numbered_upgrade(id)?id-UPGRADE:BASE(id),0,base,sizeof base);
         old=base;
     }
     const char *p=out->s;
@@ -162,8 +176,14 @@ static void printed_text(CardText *out,const Battle *b,int id,int t){
         const char *start=p;
         int now=read_number(&p,0),normal=read_number(&ref,now);
         int prior=read_number(&old,normal);
-        if(now!=normal||prior!=normal)
-            out->span[out->count++]=(tl_span){start-out->s,p-out->s,now<normal?0xff8980:0xaaff61};
+        if(now!=normal||prior!=normal){
+            // The keyword may be after the damage number. Layout expects byte order.
+            int at=out->count++;
+            while(at>0&&out->span[at-1].begin>(size_t)(start-out->s)){
+                out->span[at]=out->span[at-1];at--;
+            }
+            out->span[at]=(tl_span){start-out->s,p-out->s,now<normal?0xff8980:0xaaff61};
+        }
     }
 }
 static tl_result prepare_text(CardText *out,const Battle *b,int id,int t,tl_box box){

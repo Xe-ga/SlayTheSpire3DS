@@ -22,6 +22,7 @@ typedef enum { M_ATTACK, M_BLOCK, M_BUFF, M_WEAK, M_VULN, M_DAZE, M_FRAIL, M_SLE
 struct Battle;
 
 #include "card_ids.h"
+#include "hermit_ids.h"
 typedef struct CardDef {
     const char *name, *desc;
     int8_t cost;
@@ -31,14 +32,14 @@ typedef struct CardDef {
 
 // Master deck keeps the low 17 bits. The remaining bits live only in combat.
 #define BASE(id) ((id)&511)
-#define LEVEL(id) (((id)>>9)&((BASE(id)==D_GENETIC_ALGORITHM||BASE(id)==S_RITUAL_DAGGER)?1:255))
+#define LEVEL(id) (((id)>>9)&((BASE(id)==D_GENETIC_ALGORITHM||BASE(id)==S_RITUAL_DAGGER||BASE(id)==H_GoldenBullet)?1:255))
 #define UPGRADE 512
 #define GENETIC_BONUS(id) (((id)>>10)&127)
 #define FREE_TURN (1<<17)
 #define RAMP_STEP (1<<18)
 enum CardDestination { TO_HAND,TO_DRAW,TO_DISCARD,TO_EXHAUST,TO_DEAL,TO_TOSS=TO_DEAL+MAX_HAND };
-enum Pick { PICK_NONE,PICK_ARM,PICK_PACT,PICK_DUAL,PICK_EXHUME,PICK_HEAD,PICK_GRIT,PICK_WAR,PICK_DRAFT,PICK_FETCH,PICK_MEMORY,PICK_DISCARD,PICK_SETUP,PICK_NIGHT,PICK_HOLO,PICK_RECYCLE,PICK_SEEK,PICK_PURGE,PICK_GAMBLE,PICK_BOTTOM,PICK_RETAIN,PICK_SCRY,PICK_WISH,PICK_STANCE,PICK_FOREIGN,PICK_OMNI,PICK_MEDITATE };
-static inline bool pick_optional(enum Pick p){return p==PICK_DRAFT||(p>=PICK_PURGE&&p<=PICK_SCRY);}
+enum Pick { PICK_NONE,PICK_ARM,PICK_PACT,PICK_DUAL,PICK_EXHUME,PICK_HEAD,PICK_GRIT,PICK_WAR,PICK_DRAFT,PICK_FETCH,PICK_MEMORY,PICK_DISCARD,PICK_SETUP,PICK_NIGHT,PICK_HOLO,PICK_RECYCLE,PICK_SEEK,PICK_HERM_DISCARD,PICK_HERM_CHEAT,PICK_HERM_VOID,PICK_PURGE,PICK_GAMBLE,PICK_BOTTOM,PICK_RETAIN,PICK_SCRY,PICK_WISH,PICK_STANCE,PICK_FOREIGN,PICK_OMNI,PICK_MEDITATE,PICK_HERM_ADAPT };
+static inline bool pick_optional(enum Pick p){return p==PICK_HERM_ADAPT||p==PICK_DRAFT||(p>=PICK_PURGE&&p<=PICK_SCRY);}
 enum Stance { STANCE_NONE, CALM, WRATH, DIVINITY };
 typedef struct {int card,target,energy;bool replay,keep;} AutoPlay;
 
@@ -55,14 +56,14 @@ typedef struct {
     int moveN; Move moves[10];
 } EnemyDef;
 
-typedef struct { int hp, maxhp, block, str, weak, vuln, artifact, frail, dex, net; } Fighter;
+typedef struct { int hp, maxhp, block, str, weak, vuln, artifact, frail, dex, net, hDetermined, hShoe; } Fighter;
 typedef struct { Fighter f; int kind, move; bool alive;
     int previous,turns,bite,curl,stolen,netUsed,divider,burnPlus;
     bool newborn;
     uint8_t difficulty;
     int mark,talk;
     int wings,armor,guard,prison,phase;
-    int regen,metal,cap,slow,poison,corpse,choke,tickLoss,lockOn;
+    int regen,metal,cap,slow,poison,corpse,choke,tickLoss,lockOn,s5Mark,holdMark,hStunned;
 } Enemy;
 enum { GREEN_LOUSE=20, SPIKE_L, WIZARD, SLIME_BOSS, HEXA,
     BYRD,CHOSEN,SPHERE,MUGGER,PARASITE,CENTURION,MYSTIC,SNAKE_PLANT,SNECKO,STAB_BOOK,
@@ -109,7 +110,13 @@ typedef struct {
     };
     unsigned challengeDay,resumeLane;
     RuleMask modifiers;
-    int draftTurn, draftPicks[15];
+    int draftTurn;
+    // Drafts and the optional class are mutually exclusive. Keep the 1.0.3/4
+    // wire layout and do not store extra IDs in the base item arrays.
+    union {
+        int draftPicks[15];
+        struct { unsigned addon,hWeapon; uint8_t hSpent[I_END-I_OldLocket],hUnlock; };
+    };
     int capacity;
     int *extended; // Memory only. The wire format stores card IDs, never a pointer.
 } Run;
@@ -151,14 +158,14 @@ static inline unsigned start_seed(const Run*r){
     for(int i=r->act;i>=2;i--)seed=(seed-1013904223u)*4276115653u;
     return seed;
 }
-static inline bool is_curse(int id){return (BASE(id)>=K_INJURY&&BASE(id)<W_ALPHA)||BASE(id)==K_CURSE_OF_THE_BELL||BASE(id)==K_PRIDE;}
+static inline bool is_curse(int id){return (BASE(id)>=K_INJURY&&BASE(id)<W_ALPHA)||BASE(id)==K_CURSE_OF_THE_BELL||BASE(id)==K_PRIDE||BASE(id)==H_ImpendingDoom||BASE(id)==H_MementoCard;}
 static inline int curse_count(const Run*r){
     int n=0;
     for(int i=0;i<r->deckN;i++)n+=is_curse(DECK_OF(r)[i]);
     return n;
 }
 static inline int starting_max(int hero,int level){
-    return ((int[]){80,70,75,72})[hero]-(level>=14?(hero?4:5):0);
+    return ((int[]){80,70,75,72,75})[hero]-(level>=14?(hero?4:5):0);
 }
 static inline int starting_hp(int full,int level){return level<6?full:(full*9+5)/10;}
 // One rule per category. The date seed is frozen for the entire run, including resumes.
@@ -205,8 +212,40 @@ static inline bool daily_has(const Run*r,int rule){
     // Before 0.9.28 a daily had no stored rule mask. Keep those rules on resume.
     return r->variant==1&&rule<6&&((start_seed(r)>>(8+rule/2))&1)==(unsigned)(rule%2);
 }
+static inline bool slot5_card(int id){return BASE(id)>=S5_FIRST&&BASE(id)<S5_END;}
+static inline bool slot5_run(const Run*r){return r&&r->addon==SLOT5_ID;}
+static inline bool relic_used(const Run*r,int id){
+    return id>=I_OldLocket?r->hSpent[id-I_OldLocket]:id>=I_DimensionalCoin||r->spent[id];
+}
+static inline void mark_relic_used(Run*r,int id){
+    if(id>=I_OldLocket)r->hSpent[id-I_OldLocket]=1;
+    else if(id<I_DimensionalCoin)r->spent[id]=1;
+}
+void slot5_install(void);
+const char *slot5_name(void);
+bool slot5_present(void);
+int slot5_health(void);
+void slot5_start(Run*r);
+const CardDef *slot5_def(int id);
+void slot5_language(bool en);
 // Snapshot all four tracks at run creation. Zero means an unrestricted practice run.
+static inline int hero_id(const Run*r){return slot5_run(r)?4:r->silent;}
+// Match HermitMod.receiveSetUnlocks / registerUnlockSuiteAlternating.
+// Card and relic IDs live in different namespaces. Each row awards three.
+static const int hermitUnlocks[5][3]={
+    {H_LoneWolf,H_FullyLoaded,H_Showdown},
+    {I_BartenderGlass,I_Spyglass,I_RedScarf},
+    {H_CursedWeapon,H_BlackWind,H_Purgatory},
+    {I_Horseshoe,I_CharredGlove,I_PetGhost},
+    {H_Reprieve,H_FromBeyond,H_DeadMansHand}
+};
+static inline int hermit_tier(int id,bool relic){
+    for(int i=relic?1:0;i<5;i+=2)
+        for(int j=0;j<3;j++)if(hermitUnlocks[i][j]==id)return i+1;
+    return 0;
+}
 static inline bool pool_card(const Run*r,int id){
+    if(slot5_card(id))return slot5_run(r)&&slot5_present()&&!is_curse(id)&&r->hUnlock>=hermit_tier(BASE(id),false);
     static const int packs[4][9]={
         {C_HEAVY_BLADE,C_SPOT_WEAKNESS,C_LIMIT_BREAK,C_WILD_STRIKE,C_EVOLVE,C_IMMOLATE,C_HAVOC,C_SENTINEL,C_EXHUME},
         {G_BANE,G_CATALYST,G_CORPSE_EXPLOSION,G_CLOAK_AND_DAGGER,G_ACCURACY,G_STORM_OF_STEEL,G_CONCENTRATE,G_SETUP,G_GRAND_FINALE},
@@ -220,6 +259,7 @@ static inline bool pool_card(const Run*r,int id){
     return true;
 }
 static inline bool pool_relic(const Run*r,int id){
+    if(id>=I_OldLocket)return slot5_run(r)&&slot5_present()&&id<I_END&&r->hUnlock>=hermit_tier(id,true);
     if(id>=I_DimensionalCoin)return false;
     static const int entries[][3]={
         {I_Omamori,0,2},{I_BlueCandle,0,5},{I_DuVuDoll,1,2},
@@ -235,9 +275,9 @@ static inline bool pool_relic(const Run*r,int id){
     }
     return true;
 }
-static inline int color_first(const Run*r){return r->silent==3?W_ALPHA:r->silent==2?D_AGGREGATE:r->silent?G_A_THOUSAND_CUTS:0;}
-static inline int color_end(const Run*r){return r->silent==3?W_BETA:r->silent==2?S_RITUAL_DAGGER:r->silent?G_SHIV:C_WOUND;}
-static inline bool basic_card(int id){return BASE(id)==W_STRIKE||BASE(id)==W_DEFEND||BASE(id)<=1||BASE(id)==G_STRIKE||BASE(id)==G_DEFEND||BASE(id)==D_DEFEND||BASE(id)==D_STRIKE;}
+static inline int color_first(const Run*r){return slot5_run(r)?S5_FIRST:r->silent==3?W_ALPHA:r->silent==2?D_AGGREGATE:r->silent?G_A_THOUSAND_CUTS:0;}
+static inline int color_end(const Run*r){return slot5_run(r)?S5_END:r->silent==3?W_BETA:r->silent==2?S_RITUAL_DAGGER:r->silent?G_SHIV:C_WOUND;}
+static inline bool basic_card(int id){return BASE(id)==H_Strike_Hermit||BASE(id)==H_Defend_Hermit||BASE(id)==W_STRIKE||BASE(id)==W_DEFEND||BASE(id)<=1||BASE(id)==G_STRIKE||BASE(id)==G_DEFEND||BASE(id)==D_DEFEND||BASE(id)==D_STRIKE;}
 static inline bool colour_allowed(const Run*r,int id){
     if(id<0||id>=W_BETA||id==G_SHIV||(id>=C_WOUND&&id<G_A_THOUSAND_CUTS)||(id>=S_RITUAL_DAGGER&&id<W_ALPHA))return false;
     int owner=id>=W_ALPHA?3:id>=D_AGGREGATE?2:id>=G_A_THOUSAND_CUTS?1:0;
@@ -245,7 +285,7 @@ static inline bool colour_allowed(const Run*r,int id){
 }
 int random_coloured(const Run*r,int type);
 bool add_opening_card(Run*r,int id);
-static inline const char*owner_name(int id){return is_curse(id)?"Проклятие":BASE(id)>=W_BETA?"Бесцветная":BASE(id)>=W_ALPHA?"Созерцательница":BASE(id)>=S_RITUAL_DAGGER?"Бесцветная":BASE(id)>=D_AGGREGATE?"Дефект":BASE(id)>=G_A_THOUSAND_CUTS&&BASE(id)!=G_SHIV?"Безмолвная":BASE(id)>=C_APOTHEOSIS?"Бесцветная":"Латоносец";}
+static inline const char*owner_name(int id){return slot5_card(id)?slot5_name():is_curse(id)?"Проклятие":BASE(id)>=W_BETA?"Бесцветная":BASE(id)>=W_ALPHA?"Созерцательница":BASE(id)>=S_RITUAL_DAGGER?"Бесцветная":BASE(id)>=D_AGGREGATE?"Дефект":BASE(id)>=G_A_THOUSAND_CUTS&&BASE(id)!=G_SHIV?"Безмолвная":BASE(id)>=C_APOTHEOSIS?"Бесцветная":"Латоносец";}
 #define ASCEND_ONE (1u<<28)
 #define RUBY (1u<<29)
 #define EMERALD (1u<<30)
@@ -260,6 +300,12 @@ enum OrbPhase { ORB_IDLE, ORB_START, ORB_END, ORB_DARKEN };
 enum OrbKind { O_EMPTY, O_LIGHTNING, O_FROST, O_DARK, O_PLASMA };
 typedef struct {int kind,charge;} Orb;
 typedef struct Battle {
+    int aim,ward,aimBlock,aimTurn,s5Draw;
+    int hDouble,hTriggered,hReturn,hPrevious,hBasic,hDesire,hBig,hBonus;
+    int hCombo,hBrawl,hStrike,hNoon,hPower,hEternal,hAdapt,hCoalesce;
+    int hAmount,hFatal,hCounter,hForced,hComboSpent,hBonusHit;
+    int hAdaptPending,hGhost,hGlass,hLocket,hEnemyTurn,hDrained;
+
     int stance,stanceSerial,mantra,mantraTotal,devotion,fortress,rushdown,nirvana,likeWater;
     int hymn,collect,study,omega,foresee,establish,master,fasting,deva,devaGain,fury;
     int blasphemy,swivel,waveHand,lastType,vault,scryN,scryDraw,scryStart,scryPending,scryHit,scryBlock;
@@ -359,9 +405,17 @@ void attack_enemy(Battle *b, int t, int base);
 void damage_all_raw(Battle *b, int n);
 void fire_all(Battle *b,int source,int n);
 void fire_enemy(Battle *b,int source,int target,int n);
+int h_discount(const Battle*b,int id,int amount);
 void draw_cards(Battle *b, int n);
 void battle_start(Battle *b, Run *r, RoomType room);
 int first_playable(const Battle *b);
+static inline bool slot5_center(int i,int count){
+    return count>0&&i>=(count-1)/2&&i<=count/2;
+}
+static inline bool slot5_bonus(int id){return HERMIT_DEAD_ON(BASE(id));}
+static inline bool slot5_ready(const Battle*b,int i){
+    return (unsigned)i<(unsigned)b->handN&&slot5_bonus(b->hand[i])&&(b->aim||slot5_center(i,b->handN));
+}
 bool play_card(Battle *b, int handIdx, int target);
 void end_turn(Battle *b);
 static inline bool pending_strikes(const Battle*b){return b->waves||b->waitingReplay;}
@@ -388,7 +442,11 @@ int chest_roll(Run *r,int *coins,int *size);
 
 
 
-static inline const CardDef *card_def(int id){return (LEVEL(id)?PLUS:CARDS)+BASE(id);}
+static inline const CardDef *card_def(int id){return slot5_card(id)?slot5_def(id):(LEVEL(id)?PLUS:CARDS)+BASE(id);}
+static inline bool numbered_upgrade(int id){
+    return BASE(id)==C_SEARING_BLOW||BASE(id)==H_Strike_Hermit||BASE(id)==H_Defend_Hermit;
+}
+int hermit_product(int id,int energy);
 bool upgradable(int id);
 int upgraded(int id);
 int card_cost(const Battle *b,int id);

@@ -14,8 +14,13 @@ $assembly = [Reflection.Assembly]::LoadFrom($exe)
 $stage = Join-Path $root 'build/forge'
 $null = New-Item -ItemType Directory -Path $stage -Force
 $elf = Join-Path $stage 'port.elf'
-& arm-none-eabi-strip --strip-debug (Join-Path $root 'StS3D-Polish0922.elf') -o $elf
+& arm-none-eabi-strip --strip-debug (Join-Path $root 'StS3D-Update.elf') -o $elf
 if ($LASTEXITCODE -ne 0) { throw 'ARM strip failed.' }
+$hbl = Join-Path $stage 'homebrew.elf'
+& arm-none-eabi-strip --strip-debug (Join-Path $root 'StS3D-Homebrew.elf') -o $hbl
+if ($LASTEXITCODE -ne 0) { throw 'Homebrew ELF strip failed.' }
+$tool = (Get-Command 3dsxtool.exe -ErrorAction Stop).Source
+$license = Join-Path (Split-Path $tool -Parent) '../../licenses/3dstools/COPYING'
 $archive = Join-Path $stage 'converter.zip'
 $source = $assembly.GetManifestResourceStream('converter')
 $file = [IO.File]::Create($archive)
@@ -26,11 +31,15 @@ $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]:
 try {
     $changes = @{
         'app/port.elf' = $elf
+        'app/homebrew.elf' = $hbl
+        'tools/3dsxtool.exe' = $tool
+        'tools/licenses/3dstools-COPYING.txt' = $license
         'app/pipeline.py' = Join-Path $PSScriptRoot 'pipeline.py'
         'app/StS3D.rsf' = Join-Path $root 'StS3D.rsf'
     }
     foreach ($item in $changes.GetEnumerator()) {
-        $zip.GetEntry($item.Key).Delete()
+        $old = $zip.GetEntry($item.Key)
+        if ($old) { $old.Delete() }
         $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$item.Value,$item.Key)
     }
 } finally { $zip.Dispose() }

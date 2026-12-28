@@ -92,7 +92,7 @@ static void library_page(int hero){
     deckIndex=0;glossaryOpen=true;
     if(hero>=4){
         browserN=0;
-        for(int id=0;id<CARD_TOTAL;id++)if(library_extra(id)==hero)browserIds[browserN++]=id;
+        for(int id=0;id<S5_END;id++)if(library_extra(id)==hero)browserIds[browserN++]=id;
         return;
     }
     browserN=last[hero]-first[hero];
@@ -100,19 +100,28 @@ static void library_page(int hero){
 }
 static int purgePrice,books[20];
 static void stock_books(void){
-    bool used[CARD_TOTAL]={0};
+    bool used[S5_END]={0};
     for(int i=0;i<20;i++){
-        int candidates[CARD_TOTAL],n=0,roll=roll_at(run.floor,800+i)%100;
+        int candidates[S5_END],n=0,roll=roll_at(run.floor,800+i)%100;
         int tier=roll<3?R_RARE:roll<40?R_UNCOMMON:R_COMMON;
         for(int pass=0;pass<2&&!n;pass++)for(int j=color_first(&run);j<color_end(&run);j++)
-            if(!used[j]&&pool_card(&run,j)&&CARDS[j].rarity<=R_RARE&&(pass||CARDS[j].rarity==tier))candidates[n++]=j;
+            if(!used[j]&&pool_card(&run,j)&&card_def(j)->rarity<=R_RARE&&(pass||card_def(j)->rarity==tier))candidates[n++]=j;
+        if(!n){
+            // Recycle prior options only when even the complete pack is too small.
+            books[i]=i?books[roll_at(run.floor,900+i)%i]:DECK_OF(&run)[0];
+            continue;
+        }
         int card=candidates[roll_at(run.floor,900+i)%n];used[card]=true;
         books[i]=egg(&run,card);
     }
 }
 
 static const char *browserNames[]={"Колода","Добор","Сброс","Сожжённые","Латоносец","Кузница","Удаление","Замена","Библиотека","Дубликатор","Золотое крыло","Духи костра","Копия","В бутылку","Убрать карту","Преобразить"};
+// One level of read-only deck inspection. Never overwrite the pending action.
+static int inspectKind,inspectIndexSaved,inspectScroll;
+static bool inspectGlossary;
 static void open_browser(int kind){
+    inspectKind=0;
     const int *src=DECK_OF(&run);
     browserN=run.deckN;
     if(kind==DRAW_PILE){src=DRAW_OF(&bt);browserN=bt.drawN;}
@@ -149,17 +158,29 @@ static void compare_draw(int id){
 #include "glossary.inc"
 static void browser_update(u32 k,touchPosition p){
     bool smith=browserKind==SMITH;
+    if(browserKind>LIBRARY&&((k&KEY_L)||((k&KEY_TOUCH)&&in(p,4,0,78,28)))){
+        int pending=browserKind;
+        inspectIndexSaved=deckIndex;inspectScroll=gridY;inspectGlossary=glossaryOpen;
+        open_browser(MASTER);inspectKind=pending;return;
+    }
     if((k&(KEY_B|KEY_SELECT))||((k&KEY_TOUCH)&&p.py>=196&&p.px<85)){
+        if(inspectKind){
+            open_browser(inspectKind);deckIndex=inspectIndexSaved;gridY=inspectScroll;
+            glossaryOpen=inspectGlossary;return;
+        }
         if(browserKind>LIBRARY&&glossaryOpen&&!(k&KEY_SELECT)){glossaryOpen=false;return;}
         if(browserKind>=COPY_CARD){sound(S_REJECT);return;}
-        if(st==ST_EVENT)room_cancel();
+        if(st==ST_EVENT&&browserKind>LIBRARY)room_cancel();
         deckOpen=false;return;
     }
     bool piles=st==ST_BATTLE&&browserKind<=BURNT_PILE;
     bool tab=(k&KEY_TOUCH)&&p.py<28&&(p.px<51||p.px>=269);
     if((piles||browserKind==LIBRARY)&&((k&(KEY_L|KEY_R))||tab)){
         int step=((k&KEY_L)||(tab&&p.px<51))?3:1;
-        if(browserKind==LIBRARY)library_page((libraryHero+(step==3?5:1))%6);
+        if(browserKind==LIBRARY){
+            int pages=slot5_present()?7:6;
+            library_page((libraryHero+(step==3?pages-1:1))%pages);
+        }
         else open_browser((browserKind+step)%4);
         gridDrag=thumbDrag=false;
         sound(S_HOVER);return;
@@ -256,13 +277,15 @@ static void deck_draw(void){
     if(tabs){
         button(4,0,46,28,"L",false);button(270,0,46,28,"R",false);
     }
-    const char *title=browserKind==LIBRARY&&libraryHero==5?"Проклятия и статусы":
+    const char *title=browserKind==LIBRARY&&libraryHero==6?(S5_TXT_NAME):
+        browserKind==LIBRARY&&libraryHero==5?"Проклятия и статусы":
         browserKind==LIBRARY&&libraryHero==4?"Бесцветные":
         browserKind==LIBRARY&&libraryHero==3?"Созерцательница":browserKind==LIBRARY&&libraryHero==2?"Дефект":browserKind==LIBRARY&&libraryHero?"Безмолвная":browserNames[browserKind];
-    int start=tabs?52:12;
-    fit_text(title,NULL,0,start,5,(tl_box){246-2*start,19,10,16,1,1,TL_CENTER},AMBER,true);
-    box(249-start,6,1,16,0x8db5bf,.58f);
-    center(285-start,7,13,WHITE,"%d / %d",browserN?deckIndex+1:0,browserN);
+    if(browserKind>LIBRARY)keyed_button(4,0,78,28,'L',"Колода",false);
+    int start=browserKind>LIBRARY?83:tabs?52:12;
+    fit_text(title,NULL,0,start,5,(tl_box){browserKind>LIBRARY?147:246-2*start,19,10,16,1,1,TL_CENTER},AMBER,true);
+    box(browserKind>LIBRARY?233:249-start,6,1,16,0x8db5bf,.58f);
+    center(browserKind>LIBRARY?273:285-start,7,13,WHITE,"%d / %d",browserN?deckIndex+1:0,browserN);
     if(!browserN)center(160,110,18,WHITE,"Пусто");
     if(browserKind>LIBRARY&&browserN)button(224,199,95,39,glossaryOpen?"Y  Сравнить":"Y  Подробнее",true);
     if(browserKind>=COPY_CARD){
@@ -377,8 +400,8 @@ static void camp_draw(bool top){
                 paint(FX_env_smoke1+i%3,281+12*sinf(i+u*4)-d*.5f,188-u*78-d*.5f,d,d,u+i,0xb6c1ce,t*.28f*sinf(u*3.14159f));
             }
         }
-        if(t>0)art(run.silent==3?REST_DARK3:REST_DARK0+run.silent,0,76,180,164);
-        if(heat>0)paint(run.silent==3?REST_LIT3:REST_LIT0+run.silent,0,76,180,164,0,0xffffff,heat);
+        if(t>0)art(slot5_run(&run)?HM_REST_DARK:run.silent==3?REST_DARK3:REST_DARK0+run.silent,0,76,180,164);
+        if(heat>0)paint(slot5_run(&run)?HM_REST_LIT:run.silent==3?REST_LIT3:REST_LIT0+run.silent,0,76,180,164,0,0xffffff,heat);
         header();
         if(!campSpent)center(200,47,19,AMBER,"У костра");
         return;

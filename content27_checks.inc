@@ -1,6 +1,7 @@
 {
     unsigned savedSeed=seed;
-    CHECK(CARD_TOTAL==370&&I_DimensionalCoin==179&&I_END==182&&RELIC_COUNT==182&&P_END==43);
+    CHECK(CARD_TOTAL==370&&I_DimensionalCoin==179&&I_OldLocket==182&&P_Tonic==43);
+    CHECK(S5_END==447&&I_END==196&&RELIC_COUNT==I_END&&P_END==46);
     RESET();
     take_relic(&r,I_DarkstonePeriapt);take_relic(&r,I_Omamori);
     CHECK(acquire_card(&r,K_DOUBT)&&acquire_card(&r,K_REGRET));

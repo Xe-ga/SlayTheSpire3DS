@@ -26,7 +26,7 @@
     reward_draw_top();screen();reward_draw_bot();screen();
     cursor=1;accept_offer(-1);tick+=75;SCENE(buyLine==1);
     reward_draw_top();screen();reward_draw_bot();screen();
-    reward_update(KEY_B,p);merchant_update(KEY_B,p);merchant_update(KEY_A,p);SCENE(st==ST_MAP);
+    reward_update(KEY_B,p);SCENE(st==ST_MAP&&unclaimed&&pendingRewards.tag==STORE_TAG);
     reset_page(BOSS_ITEMS,"Реликвия босса");
     bossItems[0]=I_TinyHouse;bossItems[1]=I_Astrolabe;bossItems[2]=I_EmptyCage;
     reward_draw_top();screen();reward_draw_bot();screen();
@@ -261,12 +261,12 @@
     menu_update(KEY_TOUCH,(touchPosition){192,47});SCENE(menuSel==0&&tempo==wasTempo);
     menu_update(KEY_TOUCH,(touchPosition){289,47});SCENE(tempo==(wasTempo+1)%3);
     menu_update(KEY_TOUCH,(touchPosition){165,47});SCENE(tempo==wasTempo);
-    menu_update(KEY_TOUCH,(touchPosition){56,166});SCENE(menuSel==5&&uiLang==0);
+    menu_update(KEY_TOUCH,(touchPosition){56,150});SCENE(menuSel==5&&uiLang==0);
     menu_update(KEY_R,p);SCENE(overlay==CONTROLS);
     menu_update(KEY_TOUCH,(touchPosition){45,55});SCENE(menuSel==0&&swapXY==wasSwap);
     menu_update(KEY_TOUCH,(touchPosition){270,55});SCENE(swapXY!=wasSwap);
     swapXY=wasSwap;title_draw();screen();menu_draw();screen();
-    selectedSilent=3;change_menu(HERO_PICK);int ids31[4];
+    selectedSilent=3;change_menu(HERO_PICK);int ids31[5];
     SCENE(roster(ids31)==1&&!selectedSilent);
     menu_update(KEY_DRIGHT,p);menu_update(KEY_TOUCH,(touchPosition){265,60});
     menu_update(KEY_X,p);SCENE(!selectedSilent&&!chosenLevel);

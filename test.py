@@ -20,14 +20,14 @@ assert cpu.reg_read(UC_ARM_REG_PC)==0x3f0000
 assert cpu.reg_read(UC_ARM_REG_R0)==0,('test.c, content27_checks.inc (+27000), save_test.h (+26000), watcher_checks.inc (+15000), defect_checks.inc (+12000), silent_checks.inc (+9000), act_checks.inc or card_checks.inc line',cpu.reg_read(UC_ARM_REG_R0))
 print('ARM: 208 floor checkpoints, migration, deck 460 -> 45 -> 460, 20 turns of Chaos, extended journal recovery, Bell / Periapt / Omamori / Candle, Prismatic Shard on four heroes OK')
 print('ARM: 300 shops, 42 potions, Watcher 75 x2 + generated cards, six progress states for all four heroes, random generators and fire triggers, Defect 75 x2, 120 Defect shops, orbs and class relics, Silent 76 x2, 120 Silent stores, 35 neutral cards x2, 75 base + 75 upgraded effects, combinations, recording regression, save round-trips, rewards, relics, 300 battles, 500 Act I plans, 200 City plans, 200 Act III plans, all four acts, keys, revivals, 12-card gate and Heart cap OK')
-app=Path('StS3D-Polish0922.3dsx' if ('--polish0922' in sys.argv) else 'SlayTheSpire3DS.3dsx').read_bytes()
+app=Path(sys.argv[sys.argv.index('--app')+1] if '--app' in sys.argv else 'StS3D-Polish0922.3dsx' if ('--polish0922' in sys.argv) else 'SlayTheSpire3DS.3dsx').read_bytes()
 if ('--polish0922' in sys.argv):
     assert Path('romfs/rig.bin').read_bytes() in app
     assert b'sdmc:/3ds/StS3D-Polish0922/run.dat' in app and b'sdmc:/3ds/StS3D-Polish0922/options.bin' in app
     assert b'sdmc:/3ds/SlayTheSpire3DS/' not in app
     assert b'sdmc:/3ds/StS3D-Depth30/' not in app and b'depth30.done' not in app
-    assert b'3DS   1.0.1' in app and b'Anthony Giovannetti' in app and b'Casey Yano' in app
-    print('Polish 1.0.1 credits and shared 0.9.22 save paths OK')
+    assert b'3DS   1.0.4' in app and b'Anthony Giovannetti' in app and b'Casey Yano' in app
+    print('Polish 1.0.4 credits and shared 0.9.22 save paths OK')
 art=Path('romfs/art.bin').read_bytes()
 assert app.startswith(b'3DSX') and art in app[struct.unpack_from('<I',app,40)[0]:]
 from artpack import textures,HEADER
@@ -59,6 +59,14 @@ for f in packs:
 print('25 event languages OK')
 from ui_strings import languages,hashed,english,strings,cards
 glyphset=set(map(int,Path('source/glyphs.h').read_text().split('}')[0].split('{')[1].split(',')))
+# New patch text must use only glyphs present in the base installation.
+import re
+patch=Path('source/community_text.h').read_text(encoding='utf-8')
+rows=re.findall(r'^    \{(.*)\},$',patch,re.M)
+assert len(rows)==len(languages)
+for row in rows:
+    fields=re.findall(r'"([^"]+)"',row)
+    assert len(fields)==9 and all(set(map(ord,s))<=glyphset for s in fields)
 for code in languages[1:]:
     data=Path('romfs/lang/'+code+'.ui').read_bytes()
     assert data[:4]==b'UI01' and data in app

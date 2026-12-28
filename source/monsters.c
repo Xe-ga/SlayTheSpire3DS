@@ -288,6 +288,7 @@ bool enemy_step(Battle *b,int index,int hit_no){
         return false;
     }
     if(!e->alive||e->newborn)return false;
+    if(e->hStunned){e->hStunned--;return false;}
     int k=e->kind,a=e->move;
     Move m=enemy_intent(e);
     int priorHP=b->p.hp;
@@ -298,6 +299,10 @@ bool enemy_step(Battle *b,int index,int hit_no){
         int damage=intent_damage(b,e,m.val);
         if((k==SPIRE_SHIELD||k==SPIRE_SPEAR)&&index!=b->facing&&b->e[1-index].alive)damage=damage*3/2;
         int beforeHit=b->p.hp;
+        if(b->ward>0&&!b->intangible&&damage>b->p.block+2){
+            damage=b->p.block+2;
+            b->ward--;
+        }
         take_player_damage(b,damage);
         if(b->p.hp>0&&b->p.hp<beforeHit)channel_many(b,O_LIGHTNING,b->staticShock);
         if(b->plate&&prior!=b->hpLoss)b->plate--;

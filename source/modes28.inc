@@ -255,7 +255,9 @@ static void records_input(u32 k,touchPosition p){
     int dy=!!(k&KEY_DDOWN)-!!(k&KEY_DUP),dx=!!(k&KEY_DRIGHT)-!!(k&KEY_DLEFT);
     int row=tap&&p.py>=36&&p.py<192?(p.py-36)/39:-1;
     if(historyTab==1){
-        profileHero=row>=0?row:(profileHero+4+dy+dx)%4;
+        int n=slot5_present()?5:4;
+        if(n==5)row=tap&&p.py>=36&&p.py<191?(p.py-36)/31:-1;
+        profileHero=row>=0?row:(profileHero+n+dy+dx)%n;
     }else if(historyTab==2){
         badgeIndex=tap&&p.py>=36&&p.py<192?4*((p.py-36)/52)+p.px/80:
             (badgeIndex+BADGE_COUNT+4*dy+dx)%BADGE_COUNT;
@@ -304,6 +306,7 @@ static void summary_top(void){
     const RunDetails*d=journal.details+historyIndex;
     if(!recent_count()){center(200,102,17,WHITE,"Завершённых забегов пока нет");return;}
     int deckPages=(r->deck+9)/10,relicPages=(r->relics+19)/20;
+    if(detailPage&&d->hero==4&&!slot5_present()){center(200,102,16,ICE,"%s",S5_TXT_MISSING);return;}
     if(detailPage){
         int page=detailPage-1;
         center(200,4,15,AMBER,"%s   %d / %d",tr(page<deckPages?"Колода":page<deckPages+relicPages?"Реликвии":"Правила"),detailPage,detail_pages()-1);
@@ -392,7 +395,7 @@ static void records_draw(bool top){
         }
         return;
     }
-    const HeroStats *s=journal.stats+profileHero;
+    const HeroStats *s=hero_stats(profileHero);
     bool got=journal.badges&RULE_BIT(badgeIndex);
     if(top){
         if(historyTab==0)summary_top();
@@ -432,13 +435,15 @@ static void records_draw(bool top){
             art(BADGE29_0+i+12*unlocked,x+(74-size)/2,y,size,size);
             row_label(badgeNames[i],x+2,y+35,70,11,unlocked?AMBER:ICE);
         }
-    }else for(int j=0;j<4;j++){
-        int y=36+j*39,idx=historyIndex/4*4+j;
+    }else for(int j=0;j<(historyTab==1&&slot5_present()?5:4);j++){
+        int step=historyTab==1&&slot5_present()?31:39;
+        int y=36+j*step,idx=historyIndex/4*4+j;
         if(historyTab==1){
-            row_bg(6,y,308,36,j==profileHero);
-            art(j==3?WATCH_BUTTON:j==2?SELECT_defect:j?SELECT_silent:SELECT_ironclad,14,y+2,31,31);
-            row_label(hero_label(j),49,y+7,184,16,WHITE);
-            center(271,y+8,15,AMBER,"%u / %u",journal.stats[j].wins,journal.stats[j].completed);
+            const HeroStats *stats=hero_stats(j);
+            row_bg(6,y,308,step-3,j==profileHero);
+            art(j==4?HM_BUTTON:j==3?WATCH_BUTTON:j==2?SELECT_defect:j?SELECT_silent:SELECT_ironclad,14,y+2,step-7,step-7);
+            row_label(hero_label(j),49,y+step/2-12,184,16,WHITE);
+            center(271,y+step/2-11,15,AMBER,"%u / %u",stats->wins,stats->completed);
         }else if(idx<recent_count()){
             const RunDetails*d=journal.details+idx;const RunResult*r=journal.rows+idx;
             row_bg(6,y,308,36,idx==historyIndex);

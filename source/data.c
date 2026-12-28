@@ -2,6 +2,7 @@
 #include <stdlib.h>
 
 #include "catalog.inc"
+#include "slot5_pack.inc"
 
 /* ================= Реликвии ================= */
 static void r_amulet(Battle *b, RelicHook ev, int a)    { if (ev == RH_BATTLE_END&&PROC(BurningBlood)) heal_battle(b, 6); }
@@ -84,8 +85,8 @@ static bool mixed_pool(const Run*r){
 int random_coloured(const Run*r,int type){
     int pool[CARD_TOTAL],n=0;
     bool mixed=mixed_pool(r);
-    for(int j=mixed?0:color_first(r),end=mixed?W_BETA:color_end(r);j<end;j++)if((!mixed||colour_allowed(r,j))&&CARDS[j].rarity<R_STARTER&&
-       (type<0||CARDS[j].type==type)&&pool_card(r,j))pool[n++]=j;
+    for(int j=mixed?0:color_first(r),end=mixed?W_BETA:color_end(r);j<end;j++)if((!mixed||colour_allowed(r,j))&&card_def(j)->rarity<R_STARTER&&
+       (type<0||card_def(j)->type==type)&&pool_card(r,j))pool[n++]=j;
     return n?pool[rand()%n]:C_STRIKE;
 }
 static int random_card_of(const Run*r,int rarity, const int *excl, int exN, bool combat) {
@@ -95,9 +96,9 @@ static int random_card_of(const Run*r,int rarity, const int *excl, int exN, bool
     bool mixed=mixed_pool(r)||neutral;
     for(int i=mixed?0:color_first(r),end=mixed?W_BETA:color_end(r);i<end;i++){
         if(i>=C_APOTHEOSIS&&i<G_A_THOUSAND_CUTS){if(!neutral)continue;}
-        else if(i==G_SHIV||(i>=S_RITUAL_DAGGER&&i<W_ALPHA)||CARDS[i].type==T_STATUS||
+        else if(i==G_SHIV||(i>=S_RITUAL_DAGGER&&i<W_ALPHA)||card_def(i)->type==T_STATUS||
                 (mixed&&!shard&&!colour_allowed(r,i)))continue;
-        if (!pool_card(r,i)||CARDS[i].rarity != rarity) continue;
+        if (!pool_card(r,i)||card_def(i)->rarity != rarity) continue;
         bool skip = false;
         for (int j = 0; j < exN; j++) if (BASE(excl[j]) == i) skip = true;
         if (!skip) pool[n++] = i;

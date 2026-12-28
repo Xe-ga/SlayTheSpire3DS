@@ -5,6 +5,28 @@ static int card_terms(int id,Gloss rows[32]){
     const CardDef *c=card_def(id);
     #define HAS_TEXT(k) strstr(c->desc,k)
     #define TERM(test,icon,title,body) if(test)rows[n++]=(Gloss){title,body,icon}
+    if(slot5_card(id)){
+        int k=BASE(id);
+        int power=hermit_card_power(id);
+        // Show the actual applied effect first, including the three AOE sources.
+        #define HM_TERM(icon) TERM(true,icon,hermit_power_name(icon),hermit_power_help(icon))
+        if(k==H_ImpendingDoom){
+            TERM(true,HM_POW_snipe,S5_TXT_CENTER,uiLang?
+                 "End your turn with this Curse in the middle of your hand. Either middle slot counts.":
+                 "В конце хода проклятие должно быть в середине руки. Подходит любая из двух центральных позиций.");
+            return n;
+        }
+        if(k==H_Brawl||k==H_Horror||k==H_NoHoldsBarred)HM_TERM(HM_POW_bruise);
+        if(power)HM_TERM(power);
+        if(k==H_TakeAim||(k==H_Snipe&&LEVEL(id)))HM_TERM(HM_POW_concentration);
+        TERM(slot5_bonus(k)||k==H_Combo||k==H_BigShot||k==H_Ricochet||k==H_CalledShot||k==H_Snipe,
+             HM_POW_snipe,S5_TXT_CENTER,S5_TXT_CENTER_HELP);
+        TERM(k==H_Spite||k==H_Grudge||k==H_Malice||k==H_Covet||is_curse(k)||k==H_FinalCanter,
+             POW_noDraw,uiLang?"Curse":"Проклятие",S5_TXT_CURSE_HELP);
+        #undef HM_TERM
+        // Dissolve also needs the normal Block and Exhaust entries.
+        if(n&&k!=H_Dissolve)return n;
+    }
     TERM(HAS_TEXT("Гнев"),POW_master_smite,"Гнев","Удваивает урон ваших атак и атак врагов.");
     TERM(HAS_TEXT("Спокойств"),POW_master_protect,"Спокойствие","При выходе даёт 2 энергии.");
     TERM(HAS_TEXT("Мантр"),POW_mantra,"Мантра","10 Мантры переводят в Божественность.");
@@ -47,7 +69,12 @@ static int card_terms(int id,Gloss rows[32]){
     return n;
 }
 // Only deterministic products. Inspecting a card must never consume the battle RNG.
-static int generated_card(int id){
+static int generated_card(const Battle *live,int id){
+    if(slot5_card(id)){
+        int x=live?live->energy:0;
+        if(live&&live->run&&BASE(id)==H_TakeCover&&has_relic(live->run,I_ChemicalX))x+=2;
+        return hermit_product(id,x);
+    }
     switch(BASE(id)){
     case W_ALPHA:return W_BETA;
     case W_BETA:return W_OMEGA;
@@ -70,7 +97,7 @@ static int generated_card(int id){
 }
 static void glossary_draw(int id){
     const Battle *live=deckOpen?browser_battle():st==ST_BATTLE?&bt:NULL;
-    int product=generated_card(id);
+    int product=generated_card(live,id);
     if(product==id)product=-1; // Self-copies already have their full description above.
     Gloss rows[32];int count=card_terms(id,rows);
     char name[96];card_title(id,name,sizeof name);
@@ -90,7 +117,13 @@ static void glossary_draw(int id){
     paint(DAY29_DIV,16,split-3,368,6,0,0xa1c9d2,.85f);
     if(product>=0){
         card_title(product,name,sizeof name);
-        card_face(live,product,20,127,66,93,0);
+        if(BASE(id)==H_TakeCover){
+            draw_face(product,0,20,127,66,93,0,1);
+            if(!live){
+                size_t len=strlen(name);
+                snprintf(name+len,sizeof name-len,"  (X = 0)");
+            }
+        }else card_face(live,product,20,127,66,93,0);
         fit_text(name,NULL,0,x,124,(tl_box){382-x,19,11,17,1,0,TL_LEFT},LEVEL(product)?0x91f8aa:ICE,true);
         effect_text(NULL,product,0,x,146,382-x,39);
         if(card_terms(product,rows)){

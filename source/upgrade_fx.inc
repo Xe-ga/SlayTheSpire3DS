@@ -19,7 +19,7 @@ static void forge_card(int n){
         float x=200+(j-(n-1)*.5f)*(w+12);
         int id=upgraded(upgradeFx.id[j]);
         paint(GLOW,x-w,y-h*.87f,w*2,h*1.74f,0,0xffc875,alpha*(.38f+.16f*kick));
-        draw_face(id,CARDS[BASE(id)].cost,x-w*.5f,y-h*.5f,w,h,0,alpha);
+        draw_face(id,card_def(BASE(id))->cost,x-w*.5f,y-h*.5f,w,h,0,alpha);
         if(!softFx)additive_blend(true);
         for(int hit=0;hit<3;hit++){
             int dt=age-first-17*hit;
@@ -64,7 +64,7 @@ static void draw_upgrade(void){
         int id=upgradeFx.id[j];if(t>=.4f)id=upgraded(id);
         float x=200+(j-(n-1)*.5f)*(w+8);
         paint(GLOW,x-w,y-h,2*w,2*h,0,0x63ff8c,a*(.4f+pulse*.5f));
-        draw_face(id,CARDS[BASE(id)].cost,x-w*.5f,y-h*.5f,w,h,0,a);
+        draw_face(id,card_def(BASE(id))->cost,x-w*.5f,y-h*.5f,w,h,0,a);
         if(!softFx){
             paint(GLOW,x-w*.8f,y-h*.8f,w*1.6f,h*1.6f,0,0xfff3a2,pulse*a*.88f);
             for(int i=0;i<8;i++){
