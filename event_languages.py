@@ -56,8 +56,8 @@ def bake_pages(asset,ids,existing=None,page_ids=None):
     rows=[]
     for code,name in pageFonts.items():
         fontPath=next(Path('../font').rglob(name))
-        small=ImageFont.truetype(str(fontPath),16 if code=='tha' else 13)
-        big=ImageFont.truetype(str(fontPath),17)
+        small=ImageFont.truetype(str(fontPath),16 if code=='tha' else 13,layout_engine=ImageFont.Layout.BASIC)
+        big=ImageFont.truetype(str(fontPath),17,layout_engine=ImageFont.Layout.BASIC)
         data=Path('romfs/lang/'+code+'.bin').read_bytes()
         offsets=struct.unpack_from('<%dI'%(len(keys)*11),data,4)
         widths={}

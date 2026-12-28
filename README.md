@@ -8,7 +8,7 @@ An unofficial port by **PamfiT** for Old and New Nintendo 3DS and 2DS systems. P
 
 [Downloads and QR codes for FBI](https://github.com/Xe-ga/SlayTheSpire3DS/releases/tag/v1.0.4)
 
-1. **New install** — [Download Windows builder 1.0.4](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.4/StS3D-Builder-1.0.4.exe). Choose CIA for the HOME Menu or 3DSX for the Homebrew Launcher. Both include 1.0.4.
+1. **New install on Windows** — [Download Windows builder 1.0.4](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.4/StS3D-Builder-1.0.4.exe). Choose CIA for the HOME Menu or 3DSX for the Homebrew Launcher. Both include 1.0.4. On Linux, [build and install the 1.0.3 CIA](#install-on-linux), then follow step 2.
 2. **Existing CIA 1.0.1–1.0.3** — Install the [cumulative update](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.4/StS3D-1.0.4-Update.cia). Close the game, back up `sdmc:/3ds/StS3D-Polish0922/` and keep the base game installed.
 3. **Optional CIA DLC** — install [The Hermit DLC](https://github.com/Xe-ga/SlayTheSpire3DS/releases/download/v1.0.4/StS3D-The-Hermit-DLC.cia). Launch the same HOME Menu icon, check for 1.0.4 and choose Standard without entering a seed. The fifth character has 77 cards, separate unlocks and Ascension progress. DLC text is available in English and Russian and defaults to English for other languages.
 
@@ -18,7 +18,13 @@ Credit to the creators of The Hermit and the Downfall team.
 
 The builder converts your own [Steam installation of Slay the Spire](https://store.steampowered.com/app/646570/Slay_the_Spire/) into a CIA or 3DSX on your PC. It runs offline, leaves the Steam folder unchanged and never asks for Steam credentials. The builder has English and Russian interfaces. The game offers 25 language options.
 
-## What you need
+## Install on Linux
+
+Follow the [Linux setup guide](BUILDING.md#linux-installer) in this checkout. Save the 1.0.3 builder in `~/Downloads` and run `python Builder/linux.py` from the configured environment. The installer converts your Steam files offline using the resources inside the EXE.
+
+On a trusted LAN, open **FBI → Remote Install → Scan QR Code** and scan the terminal code after verification. Keep the code and CIA private. For an offline installation, add `--no-serve` and copy the CIA to your SD card.
+
+## What you need on Windows
 
 - A Windows x64 PC with .NET Framework 4.8 and about 3 GB free for temporary files and output.
 - The standard Windows Steam version of the first Slay the Spire, including its bundled Java runtime. Version 1.0.4 checks both files against the supported build.

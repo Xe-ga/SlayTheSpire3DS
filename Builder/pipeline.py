@@ -6,11 +6,15 @@ BASE=Path(__file__).resolve().parent
 sys.path.insert(0,str(BASE))
 os.chdir(BASE)
 TOOLS=Path(os.environ['STS3D_TOOLS'])
-os.environ['PATH']=str(TOOLS)+os.pathsep+os.environ['SystemRoot']+r'\System32'
+if os.name=='nt':
+    os.environ['PATH']=str(TOOLS)+os.pathsep+os.environ['SystemRoot']+r'\System32'
 os.environ['OPENBLAS_NUM_THREADS']='1'
 os.environ['OMP_NUM_THREADS']='1'
 for k in ('JAVA_TOOL_OPTIONS','_JAVA_OPTIONS','JDK_JAVA_OPTIONS','CLASSPATH'):
     os.environ.pop(k,None)
+
+def tool(name):
+    return TOOLS/(name+'.exe' if os.name=='nt' else name)
 
 def status(p,key):
     print('@%d|%s'%(p,key),flush=True)
@@ -56,7 +60,7 @@ def banner():
     subprocess.run(['ffmpeg','-v','error','-y','-i','pipe:0','-t','2.90','-af',
         'afade=t=in:st=0:d=0.006,afade=t=out:st=2.21:d=0.68,volume=2dB',
         '-ar','44100','-ac','2','-c:a','pcm_s16le',out/'Spire.wav'],input=sound,check=True)
-    subprocess.run([TOOLS/'bannertool.exe','makebanner','-ci',out/'Spire.cgfx','-a',out/'Spire.wav','-o',out/'Spire.bnr'],check=True)
+    subprocess.run([tool('bannertool'),'makebanner','-ci',out/'Spire.cgfx','-a',out/'Spire.wav','-o',out/'Spire.bnr'],check=True)
     from HOME.verify import check_resources
     check_resources(out,require_alignment=True)
 
@@ -115,16 +119,19 @@ def package():
     from HOME.verify import check_launch,check_exefs
     home=Path('HOME/Orbit')
     dest=Path('build/result.cia')
-    subprocess.run([TOOLS/'makerom.exe','-f','cia','-target','t','-o',dest,
+    # The Linux installer stages the 1.0.3 builder's ELF and matching RSF.
+    micro=int(re.search(r'(?m)^\s*RemasterVersion:\s*(\d+)',Path('StS3D.rsf').read_text())[1])
+    assert micro in (3,4)
+    subprocess.run([tool('makerom'),'-f','cia','-target','t','-o',dest,
         '-elf','port.elf','-icon',home/'Spire.smdh','-banner',home/'Spire.bnr','-rsf','StS3D.rsf',
-        '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro','4'],check=True)
+        '-desc','app:4','-exefslogo','-major','1','-minor','0','-micro',str(micro)],check=True)
     status(98,'check')
     data=dest.read_bytes()
     h,_,_,a,b,c,_,n=struct.unpack_from('<IHHIIIIQ',data)
     off=sum((v+63)&~63 for v in (h,a,b,c))
-    assert struct.unpack_from('>H',data,off-((c+63)&~63)+0x1dc)[0]==1028
+    assert struct.unpack_from('>H',data,off-((c+63)&~63)+0x1dc)[0]==1024+micro
     rom=data[off:off+n]
-    assert struct.unpack_from('<H',rom,0x20e)[0]==4
+    assert struct.unpack_from('<H',rom,0x20e)[0]==micro
     assert rom[0x100:0x104]==b'NCCH' and len(rom)==n
     assert int.from_bytes(rom[0x118:0x120],'little')==0x000400000F53D100
     check_launch(rom,check_exefs(rom,home))
